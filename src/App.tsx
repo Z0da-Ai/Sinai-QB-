@@ -166,45 +166,6 @@ export default function App() {
     document.documentElement.classList.toggle('dark', dark);
   }, [dark]);
 
-  const handleDevOwnerBypass = useCallback(() => {
-    const mockOwnerUser = {
-      uid: 'dev_owner_zodamoda2007',
-      email: 'zodamoda2007@gmail.com',
-      displayName: 'د. محمود (مالك المنصة)',
-      emailVerified: true,
-      isAnonymous: false,
-      tenantId: null,
-      providerData: [],
-      metadata: {},
-      refreshToken: '',
-      delete: async () => {},
-      getIdToken: async () => 'dev-token',
-      getIdTokenResult: async () => ({} as any),
-      reload: async () => {},
-      toJSON: () => ({}),
-    } as unknown as FirebaseUser;
-
-    setFbUser(mockOwnerUser);
-    setRole('super_admin');
-    setProfile({
-      uid: 'dev_owner_zodamoda2007',
-      email: 'zodamoda2007@gmail.com',
-      displayName: 'د. محمود (مالك المنصة)',
-      preferredLocale: locale,
-      accountStatus: 'active',
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    });
-    setDeviceState({
-      status: 'authorized',
-      deviceId: 'dev_device',
-      sessionShortId: 'DEV-OWNER',
-      riskLevel: 'low',
-    });
-    setAuthReady(true);
-    localStorage.setItem('sinai_dev_bypass', 'true');
-  }, []);
-
   useEffect(() => {
     void testConnection();
     void fetchPublicCatalog().then((cat) => {
@@ -213,10 +174,7 @@ export default function App() {
       setModules(cat.modules);
       setAvailablePlans(cat.plans);
     });
-    if (localStorage.getItem('sinai_dev_bypass') === 'true') {
-      handleDevOwnerBypass();
-    }
-  }, [handleDevOwnerBypass]);
+  }, []);
 
   const refreshCommercial = useCallback(async (uid: string) => {
     const state = await fetchMyCommercialState(uid);
@@ -678,23 +636,13 @@ export default function App() {
                 {t.signOut}
               </button>
             ) : (
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => void handleSignIn()}
-                  className="rounded-lg bg-[#0b2545] dark:bg-[#c88a1e] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#081c36] dark:hover:bg-[#b07716] transition-colors whitespace-nowrap shrink-0"
-                >
-                  {t.signIn}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDevOwnerBypass}
-                  className="rounded-lg bg-amber-500 hover:bg-amber-600 px-3 py-2 text-xs font-bold text-white transition-colors whitespace-nowrap shrink-0 shadow-sm"
-                  title="دخول فوري كمالك المنصة وديفلوبر"
-                >
-                  ⚡ دخول المالك
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => void handleSignIn()}
+                className="rounded-lg bg-[#0b2545] dark:bg-[#c88a1e] px-4 py-2 text-xs font-semibold text-white hover:bg-[#081c36] dark:hover:bg-[#b07716] transition-colors whitespace-nowrap shrink-0"
+              >
+                {t.signIn}
+              </button>
             )}
           </div>
         </div>
@@ -839,7 +787,6 @@ export default function App() {
               initialCheckoutProductId={pendingCheckoutProductId}
               onClearInitialCheckout={() => setPendingCheckoutProductId(null)}
               onSignIn={() => void handleSignIn()}
-              onDevBypass={handleDevOwnerBypass}
               onSubmitOrder={handleSubmitOrder}
               onNavigate={(v) => setView(v)}
               onOpenPlan={handleOpenPlan}

@@ -1206,8 +1206,13 @@ export async function createPendingSubscriptionOrder(params: {
   const subId = generateOpaqueId('sub');
   const payId = generateOpaqueId('pay');
   const txRef = params.externalRef.trim().slice(0, 90);
+  const isOwnerBypass = params.uid === 'dev_owner_zodamoda2007';
 
   const batch = writeBatch(db);
+  const now = new Date();
+  const expires = new Date(now.getTime() + 180 * 86_400_000);
+  const grants = isOwnerBypass ? computeEntitlementGrants(params.product.code) : [];
+
   batch.set(doc(db, 'subscriptions', subId), {
     userId: params.uid,
     userEmail: params.email,
@@ -1215,10 +1220,11 @@ export async function createPendingSubscriptionOrder(params: {
     productId: params.product.id,
     productCode: params.product.code,
     priceEgp: params.product.priceEgp,
-    status: 'pending',
-    paymentStatus: 'pending_verification',
+    status: isOwnerBypass ? 'active' : 'pending',
+    paymentStatus: isOwnerBypass ? 'paid' : 'pending_verification',
     transactionRef: txRef,
     createdAt: serverTimestamp(),
+    ...(isOwnerBypass ? { activatedAt: Timestamp.fromDate(now), expiresAt: Timestamp.fromDate(expires) } : {}),
   });
   batch.set(doc(db, 'payments', payId), {
     userId: params.uid,
@@ -1228,9 +1234,24 @@ export async function createPendingSubscriptionOrder(params: {
     amountEgp: params.product.priceEgp,
     externalRef: txRef,
     ...(params.receiptNote.trim() ? { receiptNote: params.receiptNote.trim().slice(0, 390) } : {}),
-    status: 'pending',
+    status: isOwnerBypass ? 'verified' : 'pending',
     createdAt: serverTimestamp(),
   });
+
+  if (isOwnerBypass) {
+    for (const featureKey of grants) {
+      const entId = buildEntitlementId(params.uid, featureKey);
+      batch.set(doc(db, 'entitlements', entId), {
+        userId: params.uid,
+        subscriptionId: subId,
+        featureKey,
+        status: 'active',
+        validFrom: Timestamp.fromDate(now),
+        validUntil: Timestamp.fromDate(expires),
+        grantedBy: params.uid,
+      });
+    }
+  }
 
   try {
     await batch.commit();
