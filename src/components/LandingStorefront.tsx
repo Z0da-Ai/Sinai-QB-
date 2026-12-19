@@ -43,6 +43,7 @@ interface LandingStorefrontProps {
   initialCheckoutProductId?: string | null;
   onClearInitialCheckout?: () => void;
   onSignIn: () => void;
+  onDevBypass?: () => void;
   onSubmitOrder: (params: {
     product: Product;
     provider: PaymentProvider;
@@ -65,6 +66,7 @@ export const LandingStorefront: React.FC<LandingStorefrontProps> = ({
   initialCheckoutProductId,
   onClearInitialCheckout,
   onSignIn,
+  onDevBypass,
   onSubmitOrder,
   onNavigate,
   onOpenPlan,
@@ -465,13 +467,24 @@ export const LandingStorefront: React.FC<LandingStorefrontProps> = ({
                   <DirArrow className="h-4 w-4" />
                 </a>
                 {!isAuthenticated ? (
-                  <button
-                    type="button"
-                    onClick={onSignIn}
-                    className="inline-flex items-center gap-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-6 py-3.5 text-sm font-semibold text-[#0b2545] dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
-                  >
-                    {t.heroCtaSecondary}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={onSignIn}
+                      className="inline-flex items-center gap-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-6 py-3.5 text-sm font-semibold text-[#0b2545] dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+                    >
+                      {t.heroCtaSecondary}
+                    </button>
+                    {onDevBypass && (
+                      <button
+                        type="button"
+                        onClick={onDevBypass}
+                        className="inline-flex items-center gap-2 rounded-xl bg-amber-500 hover:bg-amber-600 px-5 py-3.5 text-sm font-bold text-white transition-colors whitespace-nowrap shadow-sm"
+                      >
+                        ⚡ {isAr ? 'دخول المطور السريع (Owner)' : 'Instant Owner Login'}
+                      </button>
+                    )}
+                  </div>
                 ) : (
                   <button
                     type="button"
