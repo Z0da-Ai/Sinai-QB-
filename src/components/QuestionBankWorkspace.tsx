@@ -1,0 +1,1933 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  Brain,
+  Check,
+  CheckCircle2,
+  Clock,
+  Eye,
+  Flame,
+  Layers,
+  Lock,
+  Play,
+  RotateCcw,
+  Search,
+  Sparkles,
+  Star,
+  Timer,
+  XCircle,
+} from 'lucide-react';
+import type {
+  ExamConfig,
+  Locale,
+  ModuleItem,
+  OfficialQBankModuleMeta,
+  Product,
+  QuestionExplanation,
+  QuestionItem,
+  RichQBankQuestion,
+  SrsCardState,
+  StudentAttempt,
+} from '../types/domain.ts';
+import { getCopy } from '../lib/i18n.ts';
+import { formatEgp } from '../lib/securityLogic.ts';
+import {
+  OFFICIAL_QBANK_MODULES,
+  buildSrsKey,
+  formatNextReview,
+  getModuleSrsStats,
+  getQuestionImportance,
+  gradeUserSrs,
+  loadOfficialModuleQuestions,
+  loadUserBestScores,
+  loadUserSrs,
+  saveUserBestScore,
+} from '../lib/qbankCatalog.ts';
+import { WatermarkOverlay } from './WatermarkOverlay.tsx';
+
+interface QuestionBankWorkspaceProps {
+  locale: Locale;
+  unlockedModuleIds: string[];
+  canRecordCloudAttempt: boolean;
+  loading: boolean;
+  userDisplayName: string;
+  userUid: string;
+  userEmail: string;
+  sessionShortId: string;
+  products: Product[];
+  modules: ModuleItem[];
+  questions: QuestionItem[];
+  exams: ExamConfig[];
+  attempts: StudentAttempt[];
+  onLoadExplanations?: (questionIds: string[]) => Promise<Record<string, QuestionExplanation>>;
+  onStartAttempt: (params: {
+    examId: string;
+    examTitleEn: string;
+    examTitleAr: string;
+    moduleId: string;
+    mode: ExamConfig['examMode'] | 'review_incorrect';
+    totalCount: number;
+  }) => Promise<string>;
+  onSubmitAttempt: (params: {
+    attemptId: string;
+    answers: Record<string, string>;
+    correctCount: number;
+    totalCount: number;
+    incorrectQuestionIds: string[];
+  }) => Promise<void>;
+  onSubscribeProduct: (productId: string) => void;
+  onGoToCatalog: () => void;
+}
+
+type QBankView = 'home' | 'setup' | 'quiz' | 'result' | 'review';
+type ImportanceFilter = 'all' | 'imp_first' | 'imp_only';
+
+interface SessionQuestion {
+  modId: string;
+  q: RichQBankQuestion;
+}
+
+interface SessionAnswer {
+  modId: string;
+  q: RichQBankQuestion;
+  chosen?: string;
+  correct: boolean;
+  nextReviewText: string;
+}
+
+function shuffleArray<T>(arr: T[]): T[] {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
+  locale,
+  unlockedModuleIds,
+  canRecordCloudAttempt,
+  loading,
+  userDisplayName,
+  userUid,
+  userEmail,
+  sessionShortId,
+  products,
+  attempts,
+  onStartAttempt,
+  onSubmitAttempt,
+  onSubscribeProduct,
+}) => {
+  const t = getCopy(locale);
+  const isAr = locale === 'ar';
+  const DirArrow = isAr ? ArrowLeft : ArrowRight;
+
+  // Navigation & loaded module data
+  const [view, setView] = useState<QBankView>('home');
+  const [activeMod, setActiveMod] = useState<OfficialQBankModuleMeta | null>(null);
+  const [loadedQuestions, setLoadedQuestions] = useState<RichQBankQuestion[]>([]);
+  const [loadingModule, setLoadingModule] = useState(false);
+  const [loadError, setLoadError] = useState('');
+
+  // SRS & Best Scores (per userUid)
+  const [srsMap, setSrsMap] = useState<Record<string, SrsCardState>>({});
+  const [bestScores, setBestScores] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    setSrsMap(loadUserSrs(userUid));
+    setBestScores(loadUserBestScores(userUid));
+  }, [userUid]);
+
+  // Reset to home if user switches preview mode to locked and loses access to active module
+  useEffect(() => {
+    if (activeMod && !unlockedModuleIds.includes(activeMod.id) && view !== 'home') {
+      setView('home');
+      setActiveMod(null);
+      setLoadedQuestions([]);
+    }
+  }, [unlockedModuleIds, activeMod, view]);
+
+  // Setup state
+  const [selectedSections, setSelectedSections] = useState<Set<string>>(new Set());
+  const [questionLimit, setQuestionLimit] = useState<number>(20);
+  const [shuffleOn, setShuffleOn] = useState<boolean>(true);
+  const [mcqOnly, setMcqOnly] = useState<boolean>(false);
+  const [impFilter, setImpFilter] = useState<ImportanceFilter>('all');
+  const [activeRecallOn, setActiveRecallOn] = useState<boolean>(false);
+  const [timedModeOn, setTimedModeOn] = useState<boolean>(false);
+
+  // Active quiz session state
+  const [sessionTitleAr, setSessionTitleAr] = useState('');
+  const [sessionTitleEn, setSessionTitleEn] = useState('');
+  const [sessionItems, setSessionItems] = useState<SessionQuestion[]>([]);
+  const [currentIdx, setCurrentIdx] = useState(0);
+  const [answersMap, setAnswersMap] = useState<Record<number, SessionAnswer>>({});
+  const [recallRevealed, setRecallRevealed] = useState(false);
+  const [recallDraft, setRecallDraft] = useState('');
+  const [meqRevealed, setMeqRevealed] = useState(false);
+  const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
+  const [isDailyReviewSession, setIsDailyReviewSession] = useState(false);
+  const [activeCloudAttemptId, setActiveCloudAttemptId] = useState<string | null>(null);
+
+  // Review mode state
+  const [reviewSearch, setReviewSearch] = useState('');
+  const [reviewSection, setReviewSection] = useState('ALL');
+  const [reviewTypeFilter, setReviewTypeFilter] = useState<'all' | 'mcq' | 'meq'>('all');
+  const [reviewHighYieldOnly, setReviewHighYieldOnly] = useState(false);
+  const [reviewVisibleCount, setReviewVisibleCount] = useState(40);
+
+  // Dynamic prices from products catalog
+  const priceForProduct = useCallback(
+    (prodId: string | undefined, fallback: number) => {
+      if (!prodId) return fallback;
+      const found = products.find((p) => p.id === prodId);
+      return found ? found.priceEgp : fallback;
+    },
+    [products],
+  );
+
+  const resPrice = priceForProduct('prod_qbank_res', 50);
+  const bllPrice = priceForProduct('prod_qbank_bll', 50);
+  const finalsBundlePrice = priceForProduct('prod_bundle_y2_s1_finals', 150);
+
+  const unlockedAvailableModules = useMemo(
+    () =>
+      OFFICIAL_QBANK_MODULES.filter(
+        (m) => m.isAvailable && unlockedModuleIds.includes(m.id),
+      ),
+    [unlockedModuleIds],
+  );
+
+  const allModulesUnlocked = useMemo(
+    () =>
+      OFFICIAL_QBANK_MODULES.every((m) => unlockedModuleIds.includes(m.id)),
+    [unlockedModuleIds],
+  );
+
+  // Aggregate SRS stats across unlocked available modules
+  const globalSrsStats = useMemo(() => {
+    let due = 0;
+    let mastered = 0;
+    let total = 0;
+    let seen = 0;
+    for (const m of unlockedAvailableModules) {
+      const st = getModuleSrsStats(srsMap, m.id, m.totalCount);
+      due += st.due;
+      mastered += st.mastered;
+      seen += st.seen;
+      total += m.totalCount;
+    }
+    return { due, mastered, seen, newCount: Math.max(0, total - seen), total };
+  }, [unlockedAvailableModules, srsMap]);
+
+  // Sections computed for active module in Setup / Review
+  const moduleSections = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const q of loadedQuestions) {
+      const sec = q.sec || 'عام';
+      counts.set(sec, (counts.get(sec) ?? 0) + 1);
+    }
+    return Array.from(counts.entries());
+  }, [loadedQuestions]);
+
+  // Filtered setup pool
+  const setupFilteredPool = useMemo(() => {
+    if (!activeMod) return [];
+    let list = loadedQuestions.filter((q) => {
+      const sec = q.sec || 'عام';
+      if (selectedSections.size > 0 && !selectedSections.has(sec)) return false;
+      if (mcqOnly && q.type !== 'mcq') return false;
+      if (impFilter === 'imp_only' && getQuestionImportance(activeMod.id, q) < 3) return false;
+      return true;
+    });
+    if (impFilter === 'imp_first') {
+      list = [...list].sort(
+        (a, b) => getQuestionImportance(activeMod.id, b) - getQuestionImportance(activeMod.id, a),
+      );
+    }
+    return list;
+  }, [activeMod, loadedQuestions, selectedSections, mcqOnly, impFilter]);
+
+  const openModule = async (mod: OfficialQBankModuleMeta, targetView: 'setup' | 'review') => {
+    if (!mod.isAvailable || !unlockedModuleIds.includes(mod.id)) return;
+    setLoadError('');
+    setLoadingModule(true);
+    try {
+      const qs = await loadOfficialModuleQuestions(mod.id);
+      setActiveMod(mod);
+      setLoadedQuestions(qs);
+      const allSecs = new Set(qs.map((q) => q.sec || 'عام'));
+      setSelectedSections(allSecs);
+      setQuestionLimit(20);
+      setImpFilter('all');
+      setMcqOnly(false);
+      setReviewSection('ALL');
+      setReviewSearch('');
+      setReviewTypeFilter('all');
+      setReviewHighYieldOnly(false);
+      setReviewVisibleCount(40);
+      setView(targetView);
+    } catch (err) {
+      console.error(err);
+      setLoadError(
+        isAr
+          ? 'تعذر تحميل بنك الأسئلة حاليًا. حاول مرة أخرى.'
+          : 'Failed to load question bank. Please try again.',
+      );
+    } finally {
+      setLoadingModule(false);
+    }
+  };
+
+  const launchQuizSession = async (params: {
+    items: SessionQuestion[];
+    titleAr: string;
+    titleEn: string;
+    moduleId: string;
+    timed: boolean;
+    dailyReview: boolean;
+    mode: ExamConfig['examMode'] | 'review_incorrect';
+  }) => {
+    if (params.items.length === 0) return;
+    setSessionItems(params.items);
+    setSessionTitleAr(params.titleAr);
+    setSessionTitleEn(params.titleEn);
+    setCurrentIdx(0);
+    setAnswersMap({});
+    setRecallRevealed(false);
+    setRecallDraft('');
+    setMeqRevealed(false);
+    setIsDailyReviewSession(params.dailyReview);
+    setSecondsLeft(params.timed ? params.items.length * 60 : null);
+    setActiveCloudAttemptId(null);
+    setView('quiz');
+
+    if (canRecordCloudAttempt && userUid !== 'guest') {
+      try {
+        const attId = await onStartAttempt({
+          examId: `qb_${params.moduleId}_${params.mode}`,
+          examTitleEn: params.titleEn.slice(0, 130),
+          examTitleAr: params.titleAr.slice(0, 130),
+          moduleId: params.moduleId.slice(0, 60),
+          mode: params.mode,
+          totalCount: params.items.length,
+        });
+        setActiveCloudAttemptId(attId);
+      } catch {
+        // Non-fatal: student can still complete quiz seamlessly
+      }
+    }
+  };
+
+  const startConfiguredQuiz = () => {
+    if (!activeMod) return;
+    let pool = [...setupFilteredPool];
+    if (shuffleOn) {
+      if (impFilter === 'imp_first') {
+        const high = shuffleArray(pool.filter((q) => getQuestionImportance(activeMod.id, q) === 3));
+        const med = shuffleArray(pool.filter((q) => getQuestionImportance(activeMod.id, q) === 2));
+        const low = shuffleArray(pool.filter((q) => getQuestionImportance(activeMod.id, q) <= 1));
+        pool = [...high, ...med, ...low];
+      } else {
+        pool = shuffleArray(pool);
+      }
+    }
+    if (questionLimit > 0 && pool.length > questionLimit) {
+      pool = pool.slice(0, questionLimit);
+    }
+    const items: SessionQuestion[] = pool.map((q) => ({ modId: activeMod.id, q }));
+    void launchQuizSession({
+      items,
+      titleAr: activeMod.nameAr,
+      titleEn: activeMod.nameEn,
+      moduleId: activeMod.id,
+      timed: timedModeOn,
+      dailyReview: false,
+      mode: timedModeOn ? 'timed' : 'practice',
+    });
+  };
+
+  const startDailyReview = async (specificMod?: OfficialQBankModuleMeta) => {
+    const targets = specificMod ? [specificMod] : unlockedAvailableModules;
+    if (targets.length === 0) return;
+    setLoadingModule(true);
+    setLoadError('');
+    try {
+      const now = Date.now();
+      const dueItems: SessionQuestion[] = [];
+      const newHighYieldItems: SessionQuestion[] = [];
+
+      for (const mod of targets) {
+        const qs = await loadOfficialModuleQuestions(mod.id);
+        for (const q of qs) {
+          const k = buildSrsKey(mod.id, q.id);
+          const card = srsMap[k];
+          if (card && card.due <= now) {
+            dueItems.push({ modId: mod.id, q });
+          } else if (!card && getQuestionImportance(mod.id, q) >= 3) {
+            newHighYieldItems.push({ modId: mod.id, q });
+          }
+        }
+      }
+
+      const chosen =
+        dueItems.length > 0
+          ? shuffleArray(dueItems).slice(0, 30)
+          : shuffleArray(newHighYieldItems).slice(0, 20);
+
+      if (chosen.length === 0) {
+        setLoadError(
+          isAr
+            ? 'أحسنت! لا توجد أسئلة مستحقة للمراجعة حاليًا.'
+            : 'Great job! No questions are due for review right now.',
+        );
+        return;
+      }
+
+      if (specificMod) {
+        setActiveMod(specificMod);
+      }
+      await launchQuizSession({
+        items: chosen,
+        titleAr: specificMod
+          ? `مراجعة اليوم — ${specificMod.nameAr}`
+          : 'مراجعة اليوم الذكية (التكرار المتباعد)',
+        titleEn: specificMod
+          ? `Daily Review — ${specificMod.nameEn}`
+          : 'Smart Daily Review (Spaced Repetition)',
+        moduleId: specificMod ? specificMod.id : 'mod_res',
+        timed: false,
+        dailyReview: true,
+        mode: 'review_incorrect',
+      });
+    } catch (err) {
+      console.error(err);
+      setLoadError(
+        isAr ? 'تعذر تجهيز جلسة المراجعة.' : 'Could not prepare daily review session.',
+      );
+    } finally {
+      setLoadingModule(false);
+    }
+  };
+
+  const finishSession = useCallback(
+    async (finalAnswers: Record<number, SessionAnswer>) => {
+      const answeredList = Object.values(finalAnswers);
+      const total = sessionItems.length;
+      const correctCount = answeredList.filter((a) => a.correct).length;
+      const pct = total > 0 ? Math.round((correctCount / total) * 100) : 0;
+
+      if (activeMod && !isDailyReviewSession) {
+        const updatedScores = saveUserBestScore(userUid, activeMod.id, pct);
+        setBestScores(updatedScores);
+      }
+
+      setView('result');
+
+      if (activeCloudAttemptId && canRecordCloudAttempt) {
+        const answerStrings: Record<string, string> = {};
+        const wrongIds: string[] = [];
+        sessionItems.forEach((item, idx) => {
+          const ans = finalAnswers[idx];
+          const key = `${item.modId}_${item.q.id}`;
+          if (ans?.chosen) answerStrings[key] = ans.chosen;
+          if (!ans || !ans.correct) wrongIds.push(key);
+        });
+        try {
+          await onSubmitAttempt({
+            attemptId: activeCloudAttemptId,
+            answers: answerStrings,
+            correctCount,
+            totalCount: total,
+            incorrectQuestionIds: wrongIds.slice(0, 190),
+          });
+        } catch {
+          // Non-fatal
+        }
+      }
+    },
+    [
+      sessionItems,
+      activeMod,
+      isDailyReviewSession,
+      userUid,
+      activeCloudAttemptId,
+      canRecordCloudAttempt,
+      onSubmitAttempt,
+    ],
+  );
+
+  // Countdown timer for Timed Mode
+  useEffect(() => {
+    if (view !== 'quiz' || secondsLeft === null) return;
+    if (secondsLeft <= 0) {
+      void finishSession(answersMap);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setSecondsLeft((prev) => (prev !== null ? Math.max(0, prev - 1) : null));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [view, secondsLeft, answersMap, finishSession]);
+
+  const currentItem = sessionItems[currentIdx];
+  const currentAnswer = answersMap[currentIdx];
+
+  const handleAnswerMcq = useCallback(
+    (letter: string) => {
+      if (!currentItem || currentAnswer) return;
+      const isCorrect = letter.toUpperCase() === (currentItem.q.a || '').toUpperCase();
+      const { card, all } = gradeUserSrs(userUid, currentItem.modId, currentItem.q.id, isCorrect);
+      setSrsMap(all);
+      const nextAns: SessionAnswer = {
+        modId: currentItem.modId,
+        q: currentItem.q,
+        chosen: letter,
+        correct: isCorrect,
+        nextReviewText: formatNextReview(card, locale),
+      };
+      setAnswersMap((prev) => ({ ...prev, [currentIdx]: nextAns }));
+    },
+    [currentItem, currentAnswer, userUid, locale, currentIdx],
+  );
+
+  const handleGradeMeq = useCallback(
+    (good: boolean) => {
+      if (!currentItem || currentAnswer) return;
+      const { card, all } = gradeUserSrs(userUid, currentItem.modId, currentItem.q.id, good);
+      setSrsMap(all);
+      const nextAns: SessionAnswer = {
+        modId: currentItem.modId,
+        q: currentItem.q,
+        chosen: good ? 'self_ok' : 'self_review',
+        correct: good,
+        nextReviewText: formatNextReview(card, locale),
+      };
+      setAnswersMap((prev) => ({ ...prev, [currentIdx]: nextAns }));
+    },
+    [currentItem, currentAnswer, userUid, locale, currentIdx],
+  );
+
+  const goToNextQuestion = useCallback(() => {
+    if (currentIdx + 1 < sessionItems.length) {
+      setCurrentIdx((i) => i + 1);
+      setRecallRevealed(false);
+      setRecallDraft('');
+      setMeqRevealed(false);
+    } else {
+      void finishSession(answersMap);
+    }
+  }, [currentIdx, sessionItems.length, finishSession, answersMap]);
+
+  // Keyboard shortcuts during Quiz (1-9 for options, Enter for Next)
+  useEffect(() => {
+    if (view !== 'quiz' || !currentItem) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT')) return;
+      if (e.key === 'Enter' && currentAnswer) {
+        e.preventDefault();
+        goToNextQuestion();
+        return;
+      }
+      if (
+        currentItem.q.type === 'mcq' &&
+        !currentAnswer &&
+        (!activeRecallOn || recallRevealed) &&
+        currentItem.q.o
+      ) {
+        const num = parseInt(e.key, 10);
+        if (!Number.isNaN(num) && num >= 1 && num <= currentItem.q.o.length) {
+          e.preventDefault();
+          handleAnswerMcq(currentItem.q.o[num - 1].l);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [view, currentItem, currentAnswer, activeRecallOn, recallRevealed, handleAnswerMcq, goToNextQuestion]);
+
+  // Review mode filtered list
+  const reviewFiltered = useMemo(() => {
+    if (!activeMod) return [];
+    const needle = reviewSearch.trim().toLowerCase();
+    return loadedQuestions.filter((q) => {
+      if (reviewSection !== 'ALL' && (q.sec || 'عام') !== reviewSection) return false;
+      if (reviewTypeFilter !== 'all' && q.type !== reviewTypeFilter) return false;
+      if (reviewHighYieldOnly && getQuestionImportance(activeMod.id, q) < 3) return false;
+      if (needle) {
+        const haystack = [
+          q.q,
+          q.e || '',
+          q.ans || '',
+          q.sec || '',
+          ...(q.o || []).map((o) => o.t),
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(needle)) return false;
+      }
+      return true;
+    });
+  }, [activeMod, loadedQuestions, reviewSection, reviewTypeFilter, reviewHighYieldOnly, reviewSearch]);
+
+  const formatTimer = (sec: number) => {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
+
+  if (loading || loadingModule) {
+    return (
+      <div className="py-24 flex flex-col items-center justify-center gap-3 text-sm text-slate-500">
+        <div className="h-7 w-7 rounded-full border-2 border-[#0b2545]/20 border-t-[#c2841a] animate-spin" />
+        <span>
+          {isAr ? 'جاري تحميل بنك الأسئلة...' : 'Loading Question Bank...'}
+        </span>
+      </div>
+    );
+  }
+
+  // ===========================================================================
+  // VIEW 1: HOME (MODULE DIRECTORY + SRS DAILY REVIEW + VALUE BUNDLES)
+  // ===========================================================================
+  if (view === 'home') {
+    return (
+      <div className="space-y-8 pb-20">
+        {/* Executive Header */}
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-6">
+          <div className="space-y-1.5">
+            <p className="text-xs font-bold tracking-wide text-[#c2841a] dark:text-[#e2ac49]">
+              {isAr
+                ? 'كلية الطب البشري · جامعة العريش · الفرقة الثانية (ترم أول)'
+                : 'Arish University Faculty of Medicine · Year 2 (Term 1)'}
+            </p>
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0b2545] dark:text-white">
+              {t.qbankTitle}
+            </h1>
+            <p className="text-sm text-slate-600 dark:text-slate-400 max-w-2xl leading-relaxed">
+              {t.qbankSubtitle}
+            </p>
+          </div>
+          <div className="flex items-center gap-3 text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
+            <span className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 px-3 py-1.5 font-semibold text-[#0b2545] dark:text-slate-200">
+              {isAr ? '1,448 سؤال متاح الآن' : '1,448 Live Questions'}
+            </span>
+          </div>
+        </div>
+
+        {loadError && (
+          <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
+            {loadError}
+          </div>
+        )}
+
+        {/* Daily Spaced Repetition Panel (Visible when at least 1 available module is unlocked) */}
+        {unlockedAvailableModules.length > 0 && (
+          <div className="rounded-2xl border border-[#0b2545]/15 dark:border-[#c88a1e]/30 bg-gradient-to-br from-[#0b2545] to-[#12335e] text-white p-6 sm:p-7">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+              <div className="space-y-2 max-w-2xl">
+                <div className="inline-flex items-center gap-2 text-xs font-bold text-[#f0c775]">
+                  <Brain className="h-4 w-4" />
+                  <span>
+                    {isAr ? 'التكرار المتباعد الذكي (SRS)' : 'Smart Spaced Repetition (SRS)'}
+                  </span>
+                </div>
+                <h2 className="text-xl font-extrabold">
+                  {isAr ? 'مراجعة اليوم — ثبّت المعلومة قبل ما تنساها' : "Today's Smart Review"}
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                  {isAr
+                    ? 'النظام يتابع كل سؤال تحله ويعرض لك الأسئلة اللي قربت تنساها أو غلطت فيها تلقائيًا في الوقت المثالي للمراجعة.'
+                    : 'Every answered question is automatically scheduled using SM-2 intervals so missed items return right before you forget them.'}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-4">
+                <div className="grid grid-cols-3 gap-3 text-center">
+                  <div className="rounded-xl bg-white/10 px-4 py-2.5 min-w-[78px]">
+                    <div className="font-mono text-xl font-extrabold text-[#f0c775] tabular-nums">
+                      {globalSrsStats.due}
+                    </div>
+                    <div className="text-[11px] text-slate-300">
+                      {isAr ? 'مستحقة الآن' : 'Due Now'}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-white/10 px-4 py-2.5 min-w-[78px]">
+                    <div className="font-mono text-xl font-extrabold text-emerald-300 tabular-nums">
+                      {globalSrsStats.mastered}
+                    </div>
+                    <div className="text-[11px] text-slate-300">
+                      {isAr ? 'متقنة' : 'Mastered'}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-white/10 px-4 py-2.5 min-w-[78px]">
+                    <div className="font-mono text-xl font-extrabold text-white tabular-nums">
+                      {globalSrsStats.newCount}
+                    </div>
+                    <div className="text-[11px] text-slate-300">
+                      {isAr ? 'جديدة' : 'New'}
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => void startDailyReview()}
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#c88a1e] hover:bg-[#b07716] px-5 py-3 text-sm font-bold text-white transition-colors whitespace-nowrap"
+                >
+                  <Flame className="h-4 w-4" />
+                  <span>
+                    {globalSrsStats.due > 0
+                      ? isAr
+                        ? `ابدأ مراجعة اليوم (${Math.min(globalSrsStats.due, 30)})`
+                        : `Start Daily Review (${Math.min(globalSrsStats.due, 30)})`
+                      : isAr
+                        ? 'مراجعة سريعة لأهم الأسئلة'
+                        : 'High-Yield Quick Drill'}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 3 Official Term 1 Modules Grid (RES, BLL, CVS) */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
+          {OFFICIAL_QBANK_MODULES.map((mod) => {
+            const isUnlocked = unlockedModuleIds.includes(mod.id);
+            const srsStats = getModuleSrsStats(srsMap, mod.id, mod.totalCount);
+            const masteredPct =
+              mod.totalCount > 0 ? Math.round((srsStats.mastered / mod.totalCount) * 100) : 0;
+            const best = bestScores[mod.id];
+            const modPrice =
+              mod.id === 'mod_res' ? resPrice : mod.id === 'mod_bll' ? bllPrice : mod.defaultPriceEgp;
+
+            return (
+              <div
+                key={mod.id}
+                className={`flex flex-col justify-between rounded-2xl border p-6 transition-colors ${
+                  !mod.isAvailable
+                    ? 'border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/50'
+                    : isUnlocked
+                      ? 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
+                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
+                }`}
+              >
+                <div className="space-y-4">
+                  {/* Top Row: Code + Status */}
+                  <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+                    <span
+                      className="inline-flex items-center gap-2 font-mono text-xs font-extrabold tracking-wider px-2.5 py-1 rounded-md text-white"
+                      style={{ backgroundColor: mod.accentColor }}
+                    >
+                      {mod.code}
+                    </span>
+
+                    {!mod.isAvailable ? (
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-700 dark:text-amber-400">
+                        <Clock className="h-3.5 w-3.5" />
+                        {isAr ? 'قريبًا — جاري الإضافة' : 'Coming Soon'}
+                      </span>
+                    ) : isUnlocked ? (
+                      <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        {isAr ? 'مفتوح لك' : 'Unlocked'}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                        <Lock className="h-3.5 w-3.5" />
+                        {formatEgp(modPrice, locale)}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Title & Description */}
+                  <div>
+                    <h3 className="text-lg font-extrabold text-[#0b2545] dark:text-white leading-snug">
+                      {isAr ? mod.nameAr : mod.nameEn}
+                    </h3>
+                    <p className="mt-2 text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                      {isAr ? mod.shortDescAr : mod.shortDescEn}
+                    </p>
+                  </div>
+
+                  {/* Stats Row for Available Modules */}
+                  {mod.isAvailable && (
+                    <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 p-3 text-center">
+                      <div>
+                        <div className="font-mono text-base font-extrabold text-[#0b2545] dark:text-white tabular-nums">
+                          {mod.totalCount}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {isAr ? 'إجمالي' : 'Total'}
+                        </div>
+                      </div>
+                      <div className="border-x border-slate-200 dark:border-slate-800">
+                        <div className="font-mono text-base font-extrabold text-[#0b2545] dark:text-white tabular-nums">
+                          {mod.mcqCount}
+                        </div>
+                        <div className="text-[11px] text-slate-500">MCQ</div>
+                      </div>
+                      <div>
+                        <div className="font-mono text-base font-extrabold text-[#c2841a] dark:text-[#e2ac49] tabular-nums">
+                          {mod.meqCount}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {isAr ? 'مقالي MEQ' : 'MEQ'}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Subject Preview (when locked) OR Mastery Progress (when unlocked) */}
+                  {mod.isAvailable && isUnlocked ? (
+                    <div className="space-y-2 pt-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-slate-500 dark:text-slate-400">
+                          {isAr ? 'إتقان الموديول (SRS)' : 'SRS Mastery'}
+                        </span>
+                        <span className="font-mono font-bold text-[#0b2545] dark:text-white tabular-nums">
+                          {srsStats.mastered} / {mod.totalCount} ({masteredPct}%)
+                        </span>
+                      </div>
+                      <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-emerald-500 transition-all"
+                          style={{ width: `${Math.min(100, masteredPct)}%` }}
+                        />
+                      </div>
+                      <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                        <span>
+                          {isAr ? `مستحق للمراجعة: ${srsStats.due}` : `Due: ${srsStats.due}`}
+                        </span>
+                        {best !== undefined && (
+                          <span className="font-mono font-semibold text-[#c2841a] dark:text-[#e2ac49]">
+                            {isAr ? `أعلى درجة: ${best}%` : `Best: ${best}%`}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {mod.previewSections.map((sec) => (
+                        <span
+                          key={sec}
+                          className="rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-300"
+                        >
+                          {sec}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Action Footer */}
+                <div className="mt-6 pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                  {!mod.isAvailable ? (
+                    <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-300 leading-relaxed">
+                      {isUnlocked
+                        ? isAr
+                          ? 'مشمول في باقتك — سيُفتح لك تلقائيًا فور رفع الأسئلة.'
+                          : 'Included in your bundle — unlocks automatically on upload.'
+                        : isAr
+                          ? 'يُفتح تلقائيًا لمشتركي باقة الفاينلز الشاملة (150 ج.م).'
+                          : 'Unlocks automatically with the 150 EGP Full Finals Bundle.'}
+                    </div>
+                  ) : isUnlocked ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void openModule(mod, 'setup')}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0b2545] dark:bg-[#c88a1e] hover:bg-[#081c36] dark:hover:bg-[#b07716] px-3 py-2.5 text-xs font-bold text-white transition-colors"
+                      >
+                        <Play className="h-3.5 w-3.5" />
+                        <span>{isAr ? 'ابدأ الاختبار' : 'Start Quiz'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void openModule(mod, 'review')}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-2.5 text-xs font-bold text-[#0b2545] dark:text-slate-100 transition-colors"
+                      >
+                        <BookOpen className="h-3.5 w-3.5" />
+                        <span>{isAr ? 'وضع المراجعة' : 'Study Mode'}</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (mod.standaloneProductId) {
+                          onSubscribeProduct(mod.standaloneProductId);
+                        }
+                      }}
+                      className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-[#0b2545] dark:border-[#c88a1e] text-[#0b2545] dark:text-[#f0c775] hover:bg-[#0b2545] hover:text-white dark:hover:bg-[#c88a1e] dark:hover:text-white px-4 py-2.5 text-xs font-bold transition-colors"
+                    >
+                      <Lock className="h-3.5 w-3.5" />
+                      <span>
+                        {isAr
+                          ? `اشترك في هذا الموديول (${formatEgp(modPrice, locale)})`
+                          : `Unlock This Module (${formatEgp(modPrice, locale)})`}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Full Finals All-Inclusive Bundle Banner (150 EGP — shown when user doesn't have all 3 modules yet) */}
+        {!allModulesUnlocked && (
+          <div className="rounded-2xl border border-[#0b2545] bg-[#0b2545] text-white p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+            <div className="space-y-2.5 max-w-2xl">
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                <span className="inline-flex items-center gap-1 font-bold text-[#f0c775]">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {isAr ? 'الباقة الشاملة للترم الأول · الأوفر' : 'All-Inclusive Finals Bundle · Best Value'}
+                </span>
+                <span className="font-mono font-bold text-emerald-300">
+                  {isAr ? 'وفّر 50 ج.م' : 'Save 50 EGP'}
+                </span>
+              </div>
+              <h2 className="text-xl sm:text-2xl font-extrabold text-white">
+                {isAr
+                  ? 'كل الموديولات (RES + BLL + CVS) + خطة الامتياز ولم المتراكم بـ 150 ج.م'
+                  : 'All 3 Modules (RES + BLL + CVS) + Study Plan for 150 EGP'}
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
+                {isAr
+                  ? 'بدل ما تشترك في كل موديول والخطة لوحدهم (200 ج.م)، افتح كل بنوك أسئلة الترم الأول الثلاثة (RES + BLL فورًا و CVS تلقائيًا فور إضافته) مع خطة الامتياز ولم المتراكم في باقة واحدة بـ 150 ج.م فقط.'
+                  : 'Instead of subscribing to each module and plan separately (200 EGP), unlock all 3 Term 1 QBank modules plus the complete Study & Catch-Up Plan in one bundle for 150 EGP.'}
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row lg:flex-col items-start sm:items-center lg:items-end gap-3 shrink-0">
+              <div className="flex items-baseline gap-2.5">
+                <span className="font-mono text-3xl font-extrabold text-white tabular-nums">
+                  {formatEgp(finalsBundlePrice, locale)}
+                </span>
+                <span className="font-mono text-sm line-through text-slate-300 tabular-nums">
+                  {formatEgp(200, locale)}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onSubscribeProduct('prod_bundle_y2_s1_finals')}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#c88a1e] hover:bg-[#b07716] px-6 py-3 text-sm font-bold text-white transition-colors whitespace-nowrap"
+              >
+                <span>
+                  {isAr
+                    ? `اشترك في الباقة الشاملة (${formatEgp(finalsBundlePrice, locale)})`
+                    : `Get Full Bundle (${formatEgp(finalsBundlePrice, locale)})`}
+                </span>
+                <DirArrow className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Recent Cloud Attempts Summary (if any) */}
+        {attempts.length > 0 && (
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+            <h3 className="text-sm font-bold text-[#0b2545] dark:text-white">
+              {isAr ? 'آخر محاولاتك المسجلة' : 'Your Recent Attempts'}
+            </h3>
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              {attempts.slice(0, 5).map((att) => {
+                const pct =
+                  att.totalCount > 0 ? Math.round((att.correctCount / att.totalCount) * 100) : 0;
+                return (
+                  <div
+                    key={att.id}
+                    className="py-2.5 flex items-center justify-between gap-4 text-xs"
+                  >
+                    <div className="font-semibold text-slate-800 dark:text-slate-200 truncate">
+                      {isAr ? att.examTitleAr || att.examTitleEn : att.examTitleEn || att.examTitleAr}
+                    </div>
+                    <div className="flex items-center gap-3 font-mono tabular-nums shrink-0">
+                      <span className="text-slate-500">
+                        {att.correctCount}/{att.totalCount}
+                      </span>
+                      <span
+                        className={`font-bold ${
+                          pct >= 75
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : pct >= 50
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : 'text-rose-600 dark:text-rose-400'
+                        }`}
+                      >
+                        {pct}%
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ===========================================================================
+  // VIEW 2: QUIZ SETUP
+  // ===========================================================================
+  if (view === 'setup' && activeMod) {
+    const allSelected = selectedSections.size === moduleSections.length;
+    const effectiveCount =
+      questionLimit === 0
+        ? setupFilteredPool.length
+        : Math.min(questionLimit, setupFilteredPool.length);
+
+    return (
+      <div className="max-w-4xl mx-auto space-y-6 pb-20">
+        <div className="flex items-center justify-between gap-4">
+          <button
+            type="button"
+            onClick={() => setView('home')}
+            className="inline-flex items-center gap-2 text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-[#0b2545] dark:hover:text-white"
+          >
+            {isAr ? <ArrowRight className="h-4 w-4" /> : <ArrowLeft className="h-4 w-4" />}
+            <span>{isAr ? 'العودة لكل الموديولات' : 'Back to Modules'}</span>
+          </button>
+          <span
+            className="font-mono text-xs font-extrabold px-2.5 py-1 rounded-md text-white"
+            style={{ backgroundColor: activeMod.accentColor }}
+          >
+            {activeMod.code} · {loadedQuestions.length} {isAr ? 'سؤال' : 'Q'}
+          </span>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 space-y-7">
+          <div>
+            <h1 className="text-2xl font-extrabold text-[#0b2545] dark:text-white">
+              {isAr ? activeMod.nameAr : activeMod.nameEn}
+            </h1>
+            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+              {isAr
+                ? 'خصص الأقسام، عدد الأسئلة، وطريقة التدريب (الاسترجاع النشط، الأسئلة الأهم، أو الامتحان الموقوت).'
+                : 'Customize sections, question count, and study modes (Active Recall, High-Yield priority, or Timed Exam).'}
+            </p>
+          </div>
+
+          {/* Sections Multi-Select */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <label className="text-xs font-bold text-[#0b2545] dark:text-slate-200 flex items-center gap-1.5">
+                <Layers className="h-4 w-4 text-[#c2841a]" />
+                <span>{isAr ? 'الأقسام والمواد' : 'Sections & Subjects'}</span>
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  if (allSelected) {
+                    setSelectedSections(new Set());
+                  } else {
+                    setSelectedSections(new Set(moduleSections.map(([sec]) => sec)));
+                  }
+                }}
+                className="text-xs font-semibold text-[#c2841a] dark:text-[#e2ac49] hover:underline"
+              >
+                {allSelected
+                  ? isAr
+                    ? 'إلغاء تحديد الكل'
+                    : 'Clear All'
+                  : isAr
+                    ? 'تحديد الكل'
+                    : 'Select All'}
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              {moduleSections.map(([sec, count]) => {
+                const active = selectedSections.has(sec);
+                return (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() => {
+                      const next = new Set(selectedSections);
+                      if (next.has(sec)) next.delete(sec);
+                      else next.add(sec);
+                      setSelectedSections(next);
+                    }}
+                    className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      active
+                        ? 'border-[#0b2545] bg-[#0b2545] text-white dark:border-[#c88a1e] dark:bg-[#c88a1e]'
+                        : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300 hover:border-slate-400'
+                    }`}
+                  >
+                    {sec}{' '}
+                    <span className="font-mono opacity-80">({count})</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Count + High-Yield Focus Grid */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <div className="space-y-2.5">
+              <label className="block text-xs font-bold text-[#0b2545] dark:text-slate-200">
+                {isAr ? 'عدد الأسئلة في الجلسة' : 'Number of Questions'}
+              </label>
+              <div className="grid grid-cols-4 gap-2">
+                {[10, 20, 50, 0].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setQuestionLimit(n)}
+                    className={`rounded-lg border py-2 text-xs font-bold font-mono transition-colors ${
+                      questionLimit === n
+                        ? 'border-[#0b2545] bg-[#0b2545] text-white dark:border-[#c88a1e] dark:bg-[#c88a1e]'
+                        : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    {n === 0 ? (isAr ? 'الكل' : 'All') : n}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              <label className="block text-xs font-bold text-[#0b2545] dark:text-slate-200">
+                {isAr ? 'أولوية الأهمية (High-Yield)' : 'High-Yield Priority'}
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    ['all', isAr ? 'الكل' : 'All'],
+                    ['imp_first', isAr ? '⭐ الأهم أولاً' : '⭐ High First'],
+                    ['imp_only', isAr ? '⭐ الأهم فقط' : '⭐ High Only'],
+                  ] as Array<[ImportanceFilter, string]>
+                ).map(([val, label]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => setImpFilter(val)}
+                    className={`rounded-lg border py-2 px-2 text-xs font-bold transition-colors ${
+                      impFilter === val
+                        ? 'border-[#c2841a] bg-[#c2841a]/12 text-[#9a650d] dark:text-[#f0c775]'
+                        : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Study Mode Toggles */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+            {[
+              {
+                label: isAr ? 'ترتيب عشوائي للأسئلة' : 'Shuffle Questions',
+                desc: isAr ? 'خلط ترتيب الأسئلة في كل جلسة' : 'Randomize order each session',
+                checked: shuffleOn,
+                toggle: () => setShuffleOn((v) => !v),
+              },
+              {
+                label: isAr ? 'اختيار من متعدد (MCQ) فقط' : 'MCQ Only',
+                desc: isAr ? 'إخفاء الأسئلة المقالية (MEQ) في هذه الجلسة' : 'Exclude essay (MEQ) items',
+                checked: mcqOnly,
+                toggle: () => setMcqOnly((v) => !v),
+              },
+              {
+                label: isAr ? 'وضع الاسترجاع النشط (Active Recall)' : 'Active Recall Mode',
+                desc: isAr
+                  ? 'إخفاء الاختيارات حتى تفكّر في الإجابة أولاً لتثبيت أعمق'
+                  : 'Hide options until you recall the answer first',
+                checked: activeRecallOn,
+                toggle: () => setActiveRecallOn((v) => !v),
+              },
+              {
+                label: isAr ? 'امتحان موقوت (Timed Exam)' : 'Timed Exam Mode',
+                desc: isAr ? 'مؤقت عد تنازلي (دقيقة لكل سؤال)' : 'Countdown timer (1 min/question)',
+                checked: timedModeOn,
+                toggle: () => setTimedModeOn((v) => !v),
+              },
+            ].map((opt) => (
+              <button
+                key={opt.label}
+                type="button"
+                onClick={opt.toggle}
+                className={`rounded-xl border p-3.5 text-start transition-colors flex items-start justify-between gap-3 ${
+                  opt.checked
+                    ? 'border-[#0b2545] dark:border-[#c88a1e] bg-[#0b2545]/4 dark:bg-[#c88a1e]/10'
+                    : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                }`}
+              >
+                <div>
+                  <div className="text-xs font-bold text-[#0b2545] dark:text-white">
+                    {opt.label}
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    {opt.desc}
+                  </div>
+                </div>
+                <div
+                  className={`mt-0.5 h-5 w-5 rounded-md border flex items-center justify-center shrink-0 ${
+                    opt.checked
+                      ? 'border-[#0b2545] bg-[#0b2545] dark:border-[#c88a1e] dark:bg-[#c88a1e] text-white'
+                      : 'border-slate-300 dark:border-slate-600'
+                  }`}
+                >
+                  {opt.checked && <Check className="h-3.5 w-3.5" />}
+                </div>
+              </button>
+            ))}
+          </div>
+
+          {/* Start CTAs */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-100 dark:border-slate-800">
+            <div className="text-xs text-slate-500 dark:text-slate-400">
+              {isAr
+                ? `المتاح حسب الفلتر: ${setupFilteredPool.length} سؤال`
+                : `Matching pool: ${setupFilteredPool.length} questions`}
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setView('review')}
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-300 dark:border-slate-700 px-4 py-3 text-xs font-bold text-[#0b2545] dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+              >
+                <BookOpen className="h-4 w-4" />
+                <span>{isAr ? 'وضع المراجعة والشرح' : 'Study / Review Mode'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={effectiveCount === 0}
+                onClick={startConfiguredQuiz}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#0b2545] dark:bg-[#c88a1e] hover:bg-[#081c36] dark:hover:bg-[#b07716] disabled:opacity-40 px-6 py-3 text-sm font-bold text-white transition-colors"
+              >
+                <Play className="h-4 w-4" />
+                <span>
+                  {isAr
+                    ? `ابدأ الاختبار (${effectiveCount} سؤال)`
+                    : `Start Quiz (${effectiveCount} Q)`}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ===========================================================================
+  // VIEW 3: INTERACTIVE QUIZ RUNNER (MCQ + MEQ + ACTIVE RECALL + WATERMARK)
+  // ===========================================================================
+  if (view === 'quiz' && currentItem) {
+    const q = currentItem.q;
+    const isMeq = q.type === 'meq';
+    const imp = getQuestionImportance(currentItem.modId, q);
+    const answeredCount = Object.keys(answersMap).length;
+    const correctSoFar = Object.values(answersMap).filter((a) => a.correct).length;
+    const progressPct = Math.round(((currentIdx + 1) / sessionItems.length) * 100);
+    const hideMcqOptions = !isMeq && activeRecallOn && !recallRevealed && !currentAnswer;
+
+    return (
+      <div className="max-w-3xl mx-auto space-y-5 pb-20">
+        {/* Quiz Top Bar */}
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-5 py-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() => setView(activeMod ? 'setup' : 'home')}
+                className="rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+              >
+                {isAr ? 'خروج' : 'Exit'}
+              </button>
+              <span className="text-xs font-bold text-[#0b2545] dark:text-white truncate">
+                {isAr ? sessionTitleAr : sessionTitleEn}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-3 font-mono text-xs tabular-nums">
+              {secondsLeft !== null && (
+                <span
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-bold ${
+                    secondsLeft < 60
+                      ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                      : 'bg-slate-100 text-[#0b2545] dark:bg-slate-800 dark:text-slate-200'
+                  }`}
+                >
+                  <Timer className="h-3.5 w-3.5" />
+                  {formatTimer(secondsLeft)}
+                </span>
+              )}
+              <span className="font-bold text-[#0b2545] dark:text-white">
+                {currentIdx + 1} / {sessionItems.length}
+              </span>
+              <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                ✓ {correctSoFar}/{answeredCount}
+              </span>
+            </div>
+          </div>
+
+          <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+            <div
+              className="h-full rounded-full bg-[#c88a1e] transition-all duration-300"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+        </div>
+
+        {/* Question Card with Anti-Piracy Watermark */}
+        <div className="relative overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 space-y-6 select-none">
+          <WatermarkOverlay
+            displayName={userDisplayName}
+            uid={userUid}
+            email={userEmail}
+            sessionShortId={sessionShortId}
+          />
+
+          <div className="relative z-20 space-y-6">
+            {/* Metadata Tags */}
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-2.5 py-1 font-semibold text-slate-700 dark:text-slate-200">
+                {q.sec || 'عام'}
+              </span>
+              <span
+                className={`rounded-md px-2.5 py-1 font-bold font-mono ${
+                  isMeq
+                    ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
+                    : 'bg-[#0b2545]/10 text-[#0b2545] dark:bg-sky-950/50 dark:text-sky-300'
+                }`}
+              >
+                {isMeq ? (isAr ? 'مقالي MEQ' : 'Essay MEQ') : 'MCQ'}
+              </span>
+              {imp === 3 && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 px-2 py-0.5 font-bold text-amber-700 dark:text-amber-300">
+                  <Star className="h-3 w-3 fill-current" />
+                  {isAr ? 'عالي الأهمية' : 'High-Yield'}
+                </span>
+              )}
+              {q.src && (
+                <span className="text-[11px] text-slate-400 ms-auto">{q.src}</span>
+              )}
+            </div>
+
+            {/* Stem (Medical questions are English, LTR aligned cleanly) */}
+            <div
+              dir="ltr"
+              className="text-base sm:text-lg font-bold text-[#0b2545] dark:text-white leading-relaxed whitespace-pre-line text-left"
+            >
+              {q.q}
+            </div>
+
+            {/* MCQ Flow */}
+            {!isMeq && (
+              <div className="space-y-3">
+                {hideMcqOptions ? (
+                  <div className="rounded-xl border border-dashed border-[#c88a1e]/60 bg-amber-50/50 dark:bg-amber-950/20 p-5 space-y-3">
+                    <div className="flex items-center gap-2 text-xs font-bold text-[#9a650d] dark:text-[#f0c775]">
+                      <Brain className="h-4 w-4" />
+                      <span>
+                        {isAr
+                          ? 'وضع الاسترجاع النشط — حاول استدعاء الإجابة من ذاكرتك أولاً'
+                          : 'Active Recall — Try recalling the answer before seeing options'}
+                      </span>
+                    </div>
+                    <textarea
+                      rows={2}
+                      value={recallDraft}
+                      onChange={(e) => setRecallDraft(e.target.value)}
+                      placeholder={
+                        isAr ? 'اكتب توقعك هنا (اختياري)...' : 'Type your recall note (optional)...'
+                      }
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setRecallRevealed(true)}
+                      className="inline-flex items-center gap-2 rounded-xl bg-[#0b2545] dark:bg-[#c88a1e] px-4 py-2.5 text-xs font-bold text-white hover:opacity-90"
+                    >
+                      <Eye className="h-4 w-4" />
+                      <span>{isAr ? 'إظهار الاختيارات' : 'Reveal Options'}</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div dir="ltr" className="space-y-2.5">
+                    {(q.o || []).map((opt, idx) => {
+                      const isCorrectOpt =
+                        opt.l.toUpperCase() === (q.a || '').toUpperCase();
+                      const isChosen =
+                        currentAnswer?.chosen?.toUpperCase() === opt.l.toUpperCase();
+
+                      let styleClass =
+                        'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950/60 hover:border-[#0b2545] dark:hover:border-[#c88a1e] text-slate-800 dark:text-slate-100';
+                      if (currentAnswer) {
+                        if (isCorrectOpt) {
+                          styleClass =
+                            'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-950 dark:text-emerald-100';
+                        } else if (isChosen && !isCorrectOpt) {
+                          styleClass =
+                            'border-rose-500 bg-rose-50 dark:bg-rose-950/40 text-rose-950 dark:text-rose-100';
+                        } else {
+                          styleClass =
+                            'border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/30 text-slate-400';
+                        }
+                      }
+
+                      return (
+                        <button
+                          key={opt.l}
+                          type="button"
+                          disabled={Boolean(currentAnswer)}
+                          onClick={() => handleAnswerMcq(opt.l)}
+                          className={`w-full rounded-xl border-2 px-4 py-3.5 text-left transition-all flex items-start gap-3 ${styleClass}`}
+                        >
+                          <span className="mt-0.5 flex h-6 w-6 items-center justify-center rounded-md bg-slate-100 dark:bg-slate-800 font-mono text-xs font-extrabold text-[#0b2545] dark:text-slate-200 shrink-0">
+                            {opt.l}
+                          </span>
+                          <span className="flex-1 text-sm sm:text-base font-medium leading-snug">
+                            {opt.t}
+                          </span>
+                          {!currentAnswer && (
+                            <span className="hidden sm:inline font-mono text-[11px] text-slate-400 shrink-0">
+                              [{idx + 1}]
+                            </span>
+                          )}
+                          {currentAnswer && isCorrectOpt && (
+                            <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                          )}
+                          {currentAnswer && isChosen && !isCorrectOpt && (
+                            <XCircle className="h-5 w-5 text-rose-600 dark:text-rose-400 shrink-0" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Instant Arabic Explanation + SRS Timing */}
+                {currentAnswer && (
+                  <div
+                    className={`rounded-xl border p-4 space-y-2 ${
+                      currentAnswer.correct
+                        ? 'border-emerald-200 dark:border-emerald-900 bg-emerald-50/80 dark:bg-emerald-950/30'
+                        : 'border-rose-200 dark:border-rose-900 bg-rose-50/80 dark:bg-rose-950/30'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+                      <span
+                        className={
+                          currentAnswer.correct
+                            ? 'text-emerald-800 dark:text-emerald-300'
+                            : 'text-rose-800 dark:text-rose-300'
+                        }
+                      >
+                        {currentAnswer.correct
+                          ? isAr
+                            ? 'إجابة صحيحة! أحسنت'
+                            : 'Correct Answer!'
+                          : isAr
+                            ? `إجابة غير صحيحة — الإجابة الصحيحة هي (${q.a})`
+                            : `Incorrect — Correct option is (${q.a})`}
+                      </span>
+                      <span className="font-normal text-slate-600 dark:text-slate-400">
+                        {currentAnswer.nextReviewText}
+                      </span>
+                    </div>
+                    {q.e && (
+                      <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed pt-1 border-t border-black/5 dark:border-white/10">
+                        {q.e}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* MEQ (Essay) Flow */}
+            {isMeq && (
+              <div className="space-y-4">
+                <textarea
+                  rows={3}
+                  value={recallDraft}
+                  onChange={(e) => setRecallDraft(e.target.value)}
+                  disabled={Boolean(currentAnswer)}
+                  placeholder={
+                    isAr
+                      ? 'اكتب نقاط إجابتك هنا للتدريب (اختياري) ثم اعرض نموذج الإجابة...'
+                      : 'Draft your key points here (optional), then reveal the model answer...'
+                  }
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-4 py-3 text-sm text-slate-900 dark:text-slate-100"
+                />
+
+                {!meqRevealed && !currentAnswer ? (
+                  <button
+                    type="button"
+                    onClick={() => setMeqRevealed(true)}
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#0b2545] dark:bg-[#c88a1e] px-5 py-3 text-xs font-bold text-white hover:opacity-90"
+                  >
+                    <Eye className="h-4 w-4" />
+                    <span>{isAr ? 'إظهار نموذج الإجابة' : 'Reveal Model Answer'}</span>
+                  </button>
+                ) : (
+                  <div className="space-y-4">
+                    <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/25 p-5 space-y-2">
+                      <p className="text-xs font-bold text-[#9a650d] dark:text-[#f0c775]">
+                        {isAr ? 'نموذج الإجابة المعتمد:' : 'Model Answer:'}
+                      </p>
+                      <div
+                        dir="ltr"
+                        className="text-sm text-slate-800 dark:text-slate-100 leading-relaxed whitespace-pre-line text-left"
+                      >
+                        {q.ans}
+                      </div>
+                    </div>
+
+                    {!currentAnswer ? (
+                      <div className="flex flex-wrap items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => handleGradeMeq(true)}
+                          className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-4 py-3 text-xs font-bold text-white transition-colors"
+                        >
+                          <CheckCircle2 className="h-4 w-4" />
+                          <span>{isAr ? 'عرفت أجاوب صح' : 'I Got It Right'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleGradeMeq(false)}
+                          className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-rose-600 hover:bg-rose-700 px-4 py-3 text-xs font-bold text-white transition-colors"
+                        >
+                          <RotateCcw className="h-4 w-4" />
+                          <span>{isAr ? 'محتاج مراجعة تاني' : 'Needs Review'}</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between text-xs font-semibold text-slate-600 dark:text-slate-300">
+                        <span>
+                          {currentAnswer.correct
+                            ? isAr
+                              ? '✓ تم التقييم: متقن'
+                              : '✓ Self-graded: Good'
+                            : isAr
+                              ? '↻ تم إضافته لمراجعة التكرار المتباعد'
+                              : '↻ Scheduled for quick SRS review'}
+                        </span>
+                        <span>{currentAnswer.nextReviewText}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Footer Navigation */}
+            <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+              <button
+                type="button"
+                disabled={currentIdx === 0}
+                onClick={() => {
+                  setCurrentIdx((i) => Math.max(0, i - 1));
+                  setRecallRevealed(false);
+                  setRecallDraft('');
+                  setMeqRevealed(false);
+                }}
+                className="rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2.5 text-xs font-bold text-slate-600 dark:text-slate-300 disabled:opacity-40 hover:bg-slate-50 dark:hover:bg-slate-800"
+              >
+                {t.prevQuestion}
+              </button>
+
+              {currentAnswer ? (
+                <button
+                  type="button"
+                  onClick={goToNextQuestion}
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#0b2545] dark:bg-[#c88a1e] hover:bg-[#081c36] dark:hover:bg-[#b07716] px-6 py-2.5 text-xs font-bold text-white transition-colors"
+                >
+                  <span>
+                    {currentIdx + 1 < sessionItems.length
+                      ? isAr
+                        ? 'السؤال التالي'
+                        : 'Next Question'
+                      : isAr
+                        ? 'عرض النتيجة النهائية'
+                        : 'View Final Results'}
+                  </span>
+                  <DirArrow className="h-4 w-4" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void finishSession(answersMap)}
+                  className="text-xs font-semibold text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                >
+                  {isAr ? 'إنهاء الجلسة الآن' : 'Finish Early'}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ===========================================================================
+  // VIEW 4: RESULTS & MISTAKE REVIEW
+  // ===========================================================================
+  if (view === 'result') {
+    const total = sessionItems.length;
+    const correctCount = Object.values(answersMap).filter((a) => a.correct).length;
+    const pct = total > 0 ? Math.round((correctCount / total) * 100) : 0;
+    const missedItems = sessionItems
+      .map((item, idx) => ({ item, ans: answersMap[idx] }))
+      .filter(({ ans }) => !ans || !ans.correct);
+
+    const feedbackMsg =
+      pct >= 90
+        ? isAr
+          ? 'ممتاز جدًا! مستوى امتياز حقيقي — استمر.'
+          : 'Outstanding! True honors-level mastery.'
+        : pct >= 75
+          ? isAr
+            ? 'أداء قوي جدًا! راجع الأخطاء البسيطة لتصل لـ 100%.'
+            : 'Strong performance! Review the few missed items.'
+          : pct >= 50
+            ? isAr
+              ? 'بداية جيدة — الأخطاء دي اتسجلت في مراجعة اليوم عشان تثبتها.'
+              : 'Good start — missed items are now queued in Daily Review.'
+            : isAr
+              ? 'محتاج تركيز أكتر على القسم ده — راجع الشرح وجرب تاني.'
+              : 'Needs more focus — review explanations below and retry.';
+
+    return (
+      <div className="max-w-3xl mx-auto space-y-6 pb-20">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center space-y-5">
+          <div className="inline-flex h-24 w-24 items-center justify-center rounded-full border-4 border-[#c88a1e] bg-[#0b2545] text-white font-mono text-3xl font-extrabold tabular-nums">
+            {pct}%
+          </div>
+          <div>
+            <h2 className="text-2xl font-extrabold text-[#0b2545] dark:text-white">
+              {isAr ? 'نتيجة الجلسة' : 'Session Results'}
+            </h2>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{feedbackMsg}</p>
+          </div>
+
+          <div className="flex items-center justify-center gap-6 font-mono text-sm tabular-nums">
+            <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+              ✓ {correctCount} {isAr ? 'صح' : 'Correct'}
+            </span>
+            <span className="text-rose-600 dark:text-rose-400 font-bold">
+              ✕ {missedItems.length} {isAr ? 'محتاج مراجعة' : 'Missed'}
+            </span>
+            <span className="text-slate-500">
+              {total} {isAr ? 'إجمالي' : 'Total'}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            {missedItems.length > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  void launchQuizSession({
+                    items: missedItems.map((m) => m.item),
+                    titleAr: `مراجعة أخطاء — ${sessionTitleAr}`,
+                    titleEn: `Retry Missed — ${sessionTitleEn}`,
+                    moduleId: activeMod?.id ?? 'mod_res',
+                    timed: false,
+                    dailyReview: false,
+                    mode: 'review_incorrect',
+                  })
+                }
+                className="inline-flex items-center gap-2 rounded-xl bg-[#c88a1e] hover:bg-[#b07716] px-5 py-2.5 text-xs font-bold text-white"
+              >
+                <RotateCcw className="h-4 w-4" />
+                <span>
+                  {isAr
+                    ? `أعد التدرب على الأخطاء (${missedItems.length})`
+                    : `Retry Missed (${missedItems.length})`}
+                </span>
+              </button>
+            )}
+            {activeMod && (
+              <button
+                type="button"
+                onClick={() => setView('setup')}
+                className="rounded-xl bg-[#0b2545] hover:bg-[#081c36] px-5 py-2.5 text-xs font-bold text-white"
+              >
+                {isAr ? 'جلسة جديدة في الموديول' : 'New Session'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setView('home')}
+              className="rounded-xl border border-slate-300 dark:border-slate-700 px-5 py-2.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+            >
+              {isAr ? 'العودة لكل الموديولات' : 'Back to Modules'}
+            </button>
+          </div>
+        </div>
+
+        {/* Missed Questions Detailed Review */}
+        {missedItems.length > 0 && (
+          <div className="space-y-3">
+            <h3 className="text-sm font-extrabold text-[#0b2545] dark:text-white">
+              {isAr
+                ? `مراجعة الأسئلة التي أخطأت فيها (${missedItems.length})`
+                : `Review Missed Questions (${missedItems.length})`}
+            </h3>
+            {missedItems.map(({ item, ans }) => {
+              const q = item.q;
+              const correctOpt = q.o?.find(
+                (o) => o.l.toUpperCase() === (q.a || '').toUpperCase(),
+              );
+              return (
+                <div
+                  key={`${item.modId}_${q.id}`}
+                  className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+                    <span className="font-semibold">{q.sec}</span>
+                    <span className="font-mono">{q.type.toUpperCase()}</span>
+                  </div>
+                  <p dir="ltr" className="text-sm font-bold text-[#0b2545] dark:text-white text-left">
+                    {q.q}
+                  </p>
+                  {q.type === 'mcq' ? (
+                    <div className="space-y-1.5 text-xs">
+                      {ans?.chosen && (
+                        <p className="text-rose-600 dark:text-rose-400 font-semibold">
+                          {isAr ? `اختيارك: (${ans.chosen})` : `Your choice: (${ans.chosen})`}
+                        </p>
+                      )}
+                      <p dir="ltr" className="text-emerald-700 dark:text-emerald-400 font-bold text-left">
+                        ✓ ({q.a}) {correctOpt?.t}
+                      </p>
+                      {q.e && (
+                        <p className="pt-2 border-t border-slate-100 dark:border-slate-800 text-slate-700 dark:text-slate-300 leading-relaxed">
+                          {q.e}
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <div
+                      dir="ltr"
+                      className="rounded-lg bg-amber-50 dark:bg-amber-950/30 p-3 text-xs text-slate-800 dark:text-slate-200 whitespace-pre-line text-left"
+                    >
+                      {q.ans}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ===========================================================================
+  // VIEW 5: FULL REVIEW / STUDY MODE (SEARCH + SECTION FILTER + WATERMARK)
+  // ===========================================================================
+  if (view === 'review' && activeMod) {
+    const visibleItems = reviewFiltered.slice(0, reviewVisibleCount);
+
+    return (
+      <div className="space-y-6 pb-20">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => setView('home')}
+            className="inline-flex items-center gap-2 text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-[#0b2545] dark:hover:text-white"
+          >
+            {isAr ? <ArrowRight className="h-4 w-4" /> : <ArrowLeft className="h-4 w-4" />}
+            <span>{isAr ? 'العودة لكل الموديولات' : 'Back to Modules'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setView('setup')}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0b2545] dark:bg-[#c88a1e] px-4 py-2 text-xs font-bold text-white"
+          >
+            <Play className="h-3.5 w-3.5" />
+            <span>{isAr ? 'ابدأ اختبار في هذا الموديول' : 'Start Quiz'}</span>
+          </button>
+        </div>
+
+        {/* Sticky Filter Bar */}
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h1 className="text-xl font-extrabold text-[#0b2545] dark:text-white">
+                {isAr ? `وضع المراجعة — ${activeMod.nameAr}` : `Study Mode — ${activeMod.nameEn}`}
+              </h1>
+              <p className="text-xs text-slate-500">
+                {isAr
+                  ? `عرض ${visibleItems.length} من أصل ${reviewFiltered.length} سؤال مطابق`
+                  : `Showing ${visibleItems.length} of ${reviewFiltered.length} matching questions`}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+            <div className="md:col-span-5 relative">
+              <Search className="h-4 w-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+              <input
+                type="text"
+                value={reviewSearch}
+                onChange={(e) => {
+                  setReviewSearch(e.target.value);
+                  setReviewVisibleCount(40);
+                }}
+                placeholder={isAr ? 'ابحث في نص السؤال أو الشرح...' : 'Search stems or rationales...'}
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 ps-9 pe-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+              />
+            </div>
+
+            <div className="md:col-span-3">
+              <select
+                value={reviewSection}
+                onChange={(e) => {
+                  setReviewSection(e.target.value);
+                  setReviewVisibleCount(40);
+                }}
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+              >
+                <option value="ALL">
+                  {isAr ? `كل الأقسام (${loadedQuestions.length})` : `All Sections (${loadedQuestions.length})`}
+                </option>
+                {moduleSections.map(([sec, count]) => (
+                  <option key={sec} value={sec}>
+                    {sec} ({count})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="md:col-span-2">
+              <select
+                value={reviewTypeFilter}
+                onChange={(e) => setReviewTypeFilter(e.target.value as 'all' | 'mcq' | 'meq')}
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+              >
+                <option value="all">{isAr ? 'MCQ + مقالي' : 'MCQ + MEQ'}</option>
+                <option value="mcq">MCQ</option>
+                <option value="meq">{isAr ? 'مقالي MEQ' : 'MEQ Only'}</option>
+              </select>
+            </div>
+
+            <div className="md:col-span-2">
+              <button
+                type="button"
+                onClick={() => setReviewHighYieldOnly((v) => !v)}
+                className={`w-full rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${
+                  reviewHighYieldOnly
+                    ? 'border-[#c2841a] bg-[#c2841a] text-white'
+                    : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                {isAr ? '⭐ الأهم فقط' : '⭐ High-Yield'}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Watermarked Review Cards List */}
+        <div className="relative space-y-4 select-none">
+          <WatermarkOverlay
+            displayName={userDisplayName}
+            uid={userUid}
+            email={userEmail}
+            sessionShortId={sessionShortId}
+          />
+          <div className="relative z-20 space-y-4">
+            {visibleItems.map((q) => {
+              const imp = getQuestionImportance(activeMod.id, q);
+              return (
+                <div
+                  key={q.id}
+                  className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3"
+                >
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="font-mono text-slate-400">#{q.id}</span>
+                    <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 font-semibold text-slate-600 dark:text-slate-300">
+                      {q.sec || 'عام'}
+                    </span>
+                    {imp === 3 && (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 font-bold text-amber-700 dark:text-amber-300">
+                        <Star className="h-3 w-3 fill-current" />
+                        {isAr ? 'عالي الأهمية' : 'High-Yield'}
+                      </span>
+                    )}
+                  </div>
+
+                  <p
+                    dir="ltr"
+                    className="text-sm sm:text-base font-bold text-[#0b2545] dark:text-white leading-relaxed text-left whitespace-pre-line"
+                  >
+                    {q.q}
+                  </p>
+
+                  {q.type === 'mcq' ? (
+                    <div className="space-y-2">
+                      <div dir="ltr" className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {(q.o || []).map((opt) => {
+                          const isAns = opt.l.toUpperCase() === (q.a || '').toUpperCase();
+                          return (
+                            <div
+                              key={opt.l}
+                              className={`rounded-lg border px-3 py-2 text-xs text-left ${
+                                isAns
+                                  ? 'border-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 font-bold text-emerald-900 dark:text-emerald-200'
+                                  : 'border-slate-100 dark:border-slate-800 text-slate-600 dark:text-slate-400'
+                              }`}
+                            >
+                              <span className="font-mono font-bold me-1.5">{opt.l}.</span>
+                              {opt.t}
+                            </div>
+                          );
+                        })}
+                      </div>
+                      {q.e && (
+                        <div className="rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 px-3.5 py-2.5 text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                          <span className="font-bold text-[#0b2545] dark:text-[#e2ac49] me-1">
+                            {isAr ? 'الشرح:' : 'Rationale:'}
+                          </span>
+                          {q.e}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div
+                      dir="ltr"
+                      className="rounded-xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/70 dark:bg-amber-950/25 p-4 text-xs sm:text-sm text-slate-800 dark:text-slate-200 whitespace-pre-line text-left leading-relaxed"
+                    >
+                      {q.ans}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+
+            {reviewVisibleCount < reviewFiltered.length && (
+              <div className="text-center pt-2">
+                <button
+                  type="button"
+                  onClick={() => setReviewVisibleCount((c) => c + 50)}
+                  className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-6 py-2.5 text-xs font-bold text-[#0b2545] dark:text-white hover:bg-slate-50 dark:hover:bg-slate-800"
+                >
+                  {isAr
+                    ? `عرض 50 سؤالًا إضافيًا (المتبقي ${reviewFiltered.length - reviewVisibleCount})`
+                    : `Load 50 More (${reviewFiltered.length - reviewVisibleCount} remaining)`}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return null;
+};

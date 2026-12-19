@@ -1,0 +1,1076 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
+import { Globe, Moon, Sun } from 'lucide-react';
+import { auth, logOut, signInWithGoogle, testConnection } from './lib/firebase.ts';
+import { getCopy } from './lib/i18n.ts';
+import {
+  adminApprovePayment,
+  adminAssignUserRole,
+  adminCreateFullPlan,
+  adminCreateQuestion,
+  adminGrantComplimentarySubscription,
+  adminPublishPlanVersion,
+  adminRejectPayment,
+  adminResetUserDevices,
+  adminResolveSecurityEvent,
+  adminRevokeSubscription,
+  adminSaveSecurityPolicy,
+  adminUpdateProductPricing,
+  completeDeviceSwitch,
+  createExamAttempt,
+  createPendingSubscriptionOrder,
+  ensureUserProfileAndRole,
+  fetchAdminOverviewData,
+  fetchAllAcademicPlans,
+  fetchMyCommercialState,
+  fetchPlannerData,
+  fetchPublicCatalog,
+  fetchQuestionBankData,
+  fetchExplanationsForQuestions,
+  getProductModuleIds,
+  getProductPlanId,
+  getSecurityPolicy,
+  isCatalogSeeded,
+  needsArishMedPlanSync,
+  needsGrade9PlansSync,
+  needsMedY2QBankProductsSync,
+  needsRealCatalogCleanup,
+  seedInitialCatalog,
+  submitExamAttempt,
+  subscribeToActiveSession,
+  syncArishMedY2S1OfficialPlan,
+  syncGrade9OfficialPlans,
+  syncMedY2QBankProducts,
+  syncRealCatalogOnly,
+  toggleStudentTaskProgress,
+  updateUserLocale,
+  verifyAndRegisterDeviceSession,
+  type DeviceSessionCheckResult,
+} from './services/platformService.ts';
+import { OFFICIAL_QBANK_MODULE_IDS } from './lib/qbankCatalog.ts';
+import {
+  SUPPORT_HANDLE,
+  SUPPORT_PHONE_DISPLAY,
+  TELEGRAM_URL,
+  WHATSAPP_URL,
+} from './lib/contactConfig.ts';
+import type {
+  AcademicPlan,
+  ActiveSession,
+  AuditLog,
+  EntitlementDoc,
+  ExamConfig,
+  Faculty,
+  Locale,
+  LoginEvent,
+  ModuleItem,
+  PaymentDoc,
+  PaymentProvider,
+  PlanDay,
+  PlanTask,
+  PlanVersion,
+  Product,
+  QuestionItem,
+  RegisteredDevice,
+  SecurityEvent,
+  SecurityPolicy,
+  StudentAttempt,
+  SubscriptionDoc,
+  UserProfile,
+  UserRoleCode,
+  UserRoleDoc,
+} from './types/domain.ts';
+import { ErrorBoundary } from './components/ErrorBoundary.tsx';
+import { DeviceChallengeModal } from './components/DeviceChallengeModal.tsx';
+import { LandingStorefront } from './components/LandingStorefront.tsx';
+import { PlannerWorkspace } from './components/PlannerWorkspace.tsx';
+import { QuestionBankWorkspace } from './components/QuestionBankWorkspace.tsx';
+import { AccountSecurityPanel } from './components/AccountSecurityPanel.tsx';
+import { AdminConsole } from './components/AdminConsole.tsx';
+
+type View = 'catalog' | 'planner' | 'qbank' | 'account' | 'admin';
+type OwnerPreviewMode = 'owner' | 'student_subscribed' | 'student_locked';
+
+const LOGO_SRC = '/assets/aistudio/file_00000000bbc482108a46462e3d5b5e18_1fe23208.png';
+
+const DEFAULT_POLICY: SecurityPolicy = {
+  maxActiveDevices: 1,
+  maxSwitchesPerWindow: 1,
+  cooldownWindowDays: 30,
+  idleTimeoutMinutes: 60,
+  absoluteLifetimeDays: 14,
+  updatedBy: 'default',
+};
+
+export default function App() {
+  const [locale, setLocale] = useState<Locale>('ar');
+  const [dark, setDark] = useState(false);
+  const [view, setView] = useState<View>('catalog');
+  const [ownerPreviewMode, setOwnerPreviewMode] = useState<OwnerPreviewMode>('owner');
+
+  const [authReady, setAuthReady] = useState(false);
+  const [fbUser, setFbUser] = useState<FirebaseUser | null>(null);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [role, setRole] = useState<UserRoleCode>('student');
+  const [deviceState, setDeviceState] = useState<DeviceSessionCheckResult | null>(null);
+
+  const [products, setProducts] = useState<Product[]>([]);
+  const [faculties, setFaculties] = useState<Faculty[]>([]);
+  const [modules, setModules] = useState<ModuleItem[]>([]);
+  const [policy, setPolicy] = useState<SecurityPolicy>(DEFAULT_POLICY);
+  const [isSeeded, setIsSeeded] = useState(false);
+  const [pendingCheckoutProductId, setPendingCheckoutProductId] = useState<string | null>(null);
+  const [catalogSyncVersion, setCatalogSyncVersion] = useState(0);
+  const autoSyncedRef = useRef(false);
+
+  const [entitlements, setEntitlements] = useState<EntitlementDoc[]>([]);
+  const [subscriptions, setSubscriptions] = useState<SubscriptionDoc[]>([]);
+  const [devices, setDevices] = useState<RegisteredDevice[]>([]);
+  const [activeSession, setActiveSession] = useState<ActiveSession | null>(null);
+  const [loginEvents, setLoginEvents] = useState<LoginEvent[]>([]);
+
+  // Planner state
+  const [plannerLoading, setPlannerLoading] = useState(false);
+  const [availablePlans, setAvailablePlans] = useState<AcademicPlan[]>([]);
+  const [selectedPlanId, setSelectedPlanId] = useState<string>('plan_y2_s1');
+  const [plan, setPlan] = useState<AcademicPlan | null>(null);
+  const [planVersions, setPlanVersions] = useState<PlanVersion[]>([]);
+  const [planDays, setPlanDays] = useState<PlanDay[]>([]);
+  const [planTasks, setPlanTasks] = useState<PlanTask[]>([]);
+  const [progressMap, setProgressMap] = useState<Record<string, boolean>>({});
+
+  // QBank state
+  const [qbankLoading, setQbankLoading] = useState(false);
+  const [questions, setQuestions] = useState<QuestionItem[]>([]);
+  const [exams, setExams] = useState<ExamConfig[]>([]);
+  const [attempts, setAttempts] = useState<StudentAttempt[]>([]);
+
+  // Admin state
+  const [adminUsers, setAdminUsers] = useState<UserProfile[]>([]);
+  const [adminSubs, setAdminSubs] = useState<SubscriptionDoc[]>([]);
+  const [adminPayments, setAdminPayments] = useState<PaymentDoc[]>([]);
+  const [adminSecEvents, setAdminSecEvents] = useState<SecurityEvent[]>([]);
+  const [adminSessions, setAdminSessions] = useState<ActiveSession[]>([]);
+  const [adminAudits, setAdminAudits] = useState<AuditLog[]>([]);
+  const [adminRoles, setAdminRoles] = useState<UserRoleDoc[]>([]);
+  const [adminQuestions, setAdminQuestions] = useState<QuestionItem[]>([]);
+
+  const t = getCopy(locale);
+
+  useEffect(() => {
+    document.documentElement.dir = locale === 'ar' ? 'rtl' : 'ltr';
+    document.documentElement.lang = locale;
+  }, [locale]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', dark);
+  }, [dark]);
+
+  useEffect(() => {
+    void testConnection();
+    void fetchPublicCatalog().then((cat) => {
+      setProducts(cat.products);
+      setFaculties(cat.faculties);
+      setModules(cat.modules);
+      setAvailablePlans(cat.plans);
+    });
+  }, []);
+
+  const refreshCommercial = useCallback(async (uid: string) => {
+    const state = await fetchMyCommercialState(uid);
+    setEntitlements(state.entitlements);
+    setSubscriptions(state.subscriptions);
+    setDevices(state.devices);
+    setActiveSession(state.activeSession);
+    setLoginEvents(state.loginEvents);
+  }, []);
+
+  const refreshAdmin = useCallback(async () => {
+    const data = await fetchAdminOverviewData();
+    setAdminUsers(data.users);
+    setAdminSubs(data.subscriptions);
+    setAdminPayments(data.payments);
+    setAdminSecEvents(data.securityEvents);
+    setAdminSessions(data.activeSessions);
+    setAdminAudits(data.auditLogs);
+    setAdminRoles(data.roles);
+    setAdminQuestions(data.allQuestions);
+    setPolicy(data.policy);
+    const [seeded, allPlans, cat] = await Promise.all([
+      isCatalogSeeded(),
+      fetchAllAcademicPlans(),
+      fetchPublicCatalog(),
+    ]);
+    setIsSeeded(seeded);
+    setAvailablePlans(allPlans);
+    setProducts(cat.products);
+    setFaculties(cat.faculties);
+    setModules(cat.modules);
+  }, []);
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      setFbUser(user);
+      if (!user) {
+        setProfile(null);
+        setRole('student');
+        setDeviceState(null);
+        setEntitlements([]);
+        setSubscriptions([]);
+        setDevices([]);
+        setActiveSession(null);
+        setLoginEvents([]);
+        setAuthReady(true);
+        return;
+      }
+      try {
+        const [{ profile: prof, role: userRole }, devResult, pol, seeded] = await Promise.all([
+          ensureUserProfileAndRole(user, locale),
+          verifyAndRegisterDeviceSession(user),
+          getSecurityPolicy(),
+          isCatalogSeeded(),
+        ]);
+        setProfile(prof);
+        setRole(userRole);
+        setDeviceState(devResult);
+        setPolicy(pol);
+        setIsSeeded(seeded);
+        if (prof.preferredLocale && prof.preferredLocale !== locale) {
+          setLocale(prof.preferredLocale);
+        }
+        if (devResult.status === 'authorized') {
+          await refreshCommercial(user.uid);
+          if (userRole === 'super_admin' && !autoSyncedRef.current) {
+            autoSyncedRef.current = true;
+            void (async () => {
+              try {
+                let didSync = false;
+                if (!seeded) {
+                  await seedInitialCatalog(user.uid, user.email ?? '');
+                  setIsSeeded(true);
+                  didSync = true;
+                } else {
+                  if (await needsRealCatalogCleanup()) {
+                    await syncRealCatalogOnly(user.uid, user.email ?? '');
+                    didSync = true;
+                  }
+                  if (await needsArishMedPlanSync()) {
+                    await syncArishMedY2S1OfficialPlan(user.uid, user.email ?? '');
+                    didSync = true;
+                  }
+                  if (await needsGrade9PlansSync()) {
+                    await syncGrade9OfficialPlans(user.uid, user.email ?? '');
+                    didSync = true;
+                  }
+                  if (await needsMedY2QBankProductsSync()) {
+                    await syncMedY2QBankProducts(user.uid, user.email ?? '');
+                    didSync = true;
+                  }
+                }
+                if (didSync) {
+                  const cat = await fetchPublicCatalog();
+                  setProducts(cat.products);
+                  setFaculties(cat.faculties);
+                  setModules(cat.modules);
+                  setAvailablePlans(cat.plans);
+                  setCatalogSyncVersion((v) => v + 1);
+                }
+              } catch (syncErr) {
+                console.warn('Background official plan sync deferred:', syncErr);
+              }
+            })();
+          }
+        }
+      } catch (err) {
+        console.error('Auth initialization failed:', err);
+      } finally {
+        setAuthReady(true);
+      }
+    });
+    return () => unsubscribe();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Instant real-time kick-out when another device takes over or admin revokes session.
+  // Super Admin owner stays exempt so multi-device store management never self-locks.
+  useEffect(() => {
+    if (!fbUser || !deviceState || deviceState.status !== 'authorized' || role === 'super_admin') {
+      return;
+    }
+    const unsub = subscribeToActiveSession(fbUser.uid, deviceState.deviceId, () => {
+      setEntitlements([]);
+      setPlanDays([]);
+      setPlanTasks([]);
+      setQuestions([]);
+      setExams([]);
+      setDeviceState({
+        status: 'session_replaced',
+        deviceId: deviceState.deviceId,
+        sessionShortId: '',
+        riskLevel: 'high',
+      });
+    });
+    return () => unsub();
+  }, [fbUser, deviceState?.status, deviceState?.deviceId, role]);
+
+  const isOwner = role === 'super_admin';
+
+  const isStaff =
+    role === 'super_admin' ||
+    role === 'platform_admin' ||
+    role === 'academic_manager' ||
+    role === 'qbank_manager' ||
+    role === 'support_staff';
+
+  const hasQBankAccess =
+    role === 'super_admin' ||
+    role === 'platform_admin' ||
+    role === 'qbank_manager' ||
+    entitlements.some((e) => e.featureKey === 'question_bank' && e.status === 'active');
+
+  // Per-plan access control: each real study plan unlocks strictly via its own dedicated package
+  const unlockedPlanIds = useMemo(() => {
+    const allIds = availablePlans.map((p) => p.id);
+    if (isOwner) {
+      return ownerPreviewMode === 'student_locked' ? [] : allIds;
+    }
+    if (role === 'platform_admin' || role === 'academic_manager') {
+      return allIds;
+    }
+    const activeSubs = subscriptions.filter((s) => s.status === 'active');
+    if (activeSubs.some((s) => s.productId === 'prod_planner' || s.productId === 'prod_bundle')) {
+      return allIds;
+    }
+    const ids = new Set<string>();
+    for (const sub of activeSubs) {
+      const prod = products.find((p) => p.id === sub.productId);
+      const pid = getProductPlanId({ id: sub.productId, planId: prod?.planId });
+      if (pid) ids.add(pid);
+    }
+    return Array.from(ids);
+  }, [isOwner, ownerPreviewMode, role, availablePlans, subscriptions, products]);
+
+  // Per-module QBank access control: unlocks strictly via single-module (50 EGP),
+  // 3-Module QBank (120 EGP), or Full Finals Bundle (150 EGP) active subscriptions.
+  const unlockedQBankModuleIds = useMemo(() => {
+    if (isOwner) {
+      return ownerPreviewMode === 'student_locked' ? [] : OFFICIAL_QBANK_MODULE_IDS;
+    }
+    if (role === 'platform_admin' || role === 'qbank_manager') {
+      return OFFICIAL_QBANK_MODULE_IDS;
+    }
+    const activeSubs = subscriptions.filter((s) => s.status === 'active');
+    const ids = new Set<string>();
+    for (const sub of activeSubs) {
+      const prod = products.find((p) => p.id === sub.productId);
+      for (const mid of getProductModuleIds({ id: sub.productId, moduleIds: prod?.moduleIds })) {
+        ids.add(mid);
+      }
+    }
+    return Array.from(ids);
+  }, [isOwner, ownerPreviewMode, role, subscriptions, products]);
+
+  const effectiveQBankAccess = isOwner
+    ? ownerPreviewMode !== 'student_locked'
+    : hasQBankAccess || unlockedQBankModuleIds.length > 0;
+
+  const showAdminNav = isOwner ? ownerPreviewMode === 'owner' : isStaff;
+  const isSelectedPlanUnlocked = unlockedPlanIds.includes(selectedPlanId);
+
+  useEffect(() => {
+    if (!fbUser || deviceState?.status !== 'authorized') return;
+    if (view === 'planner' && isSelectedPlanUnlocked) {
+      setPlannerLoading(true);
+      void fetchPlannerData(fbUser.uid, selectedPlanId)
+        .then((d) => {
+          setAvailablePlans(d.availablePlans);
+          setPlan(d.plan);
+          if (d.plan && d.plan.id !== selectedPlanId) {
+            setSelectedPlanId(d.plan.id);
+          }
+          setPlanVersions(d.versions);
+          setPlanDays(d.days);
+          setPlanTasks(d.tasks);
+          setProgressMap(d.progressMap);
+        })
+        .catch(console.error)
+        .finally(() => setPlannerLoading(false));
+    }
+    if (view === 'qbank' && hasQBankAccess) {
+      setQbankLoading(true);
+      void fetchQuestionBankData(fbUser.uid)
+        .then((d) => {
+          setQuestions(d.questions);
+          setExams(d.exams);
+          setAttempts(d.attempts);
+        })
+        .catch(console.error)
+        .finally(() => setQbankLoading(false));
+    }
+    if (view === 'admin' && isStaff) {
+      void refreshAdmin();
+    }
+  }, [
+    view,
+    fbUser,
+    deviceState?.status,
+    isSelectedPlanUnlocked,
+    hasQBankAccess,
+    isStaff,
+    selectedPlanId,
+    catalogSyncVersion,
+    refreshAdmin,
+  ]);
+
+  const handleSubscribeProduct = useCallback((productId: string) => {
+    setPendingCheckoutProductId(productId);
+    setView('catalog');
+    window.setTimeout(() => {
+      document.getElementById('catalog')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  }, []);
+
+  const handleSubscribePlan = useCallback(
+    (planId: string) => {
+      // Prefer the standalone study plan package when clicking from a locked plan
+      const targetProd =
+        products.find(
+          (p) => p.isActive && p.code === 'academic_planner' && getProductPlanId(p) === planId,
+        ) ?? products.find((p) => p.isActive && getProductPlanId(p) === planId);
+      setPendingCheckoutProductId(targetProd?.id ?? null);
+      setView('catalog');
+      window.setTimeout(() => {
+        document.getElementById('catalog')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    },
+    [products],
+  );
+
+  const handleOpenPlan = useCallback((planId: string) => {
+    setSelectedPlanId(planId);
+    setView('planner');
+  }, []);
+
+  const handleToggleLocale = () => {
+    const next: Locale = locale === 'en' ? 'ar' : 'en';
+    setLocale(next);
+    if (fbUser) {
+      void updateUserLocale(fbUser.uid, next);
+    }
+  };
+
+  const handleSignIn = async () => {
+    try {
+      await signInWithGoogle();
+    } catch (error) {
+      console.error('Sign in failed:', error);
+    }
+  };
+
+  const handleConfirmDeviceSwitch = async () => {
+    if (!fbUser) return;
+    const newSessionShort = await completeDeviceSwitch(fbUser);
+    setDeviceState({
+      status: 'authorized',
+      deviceId: deviceState?.deviceId ?? 'active',
+      sessionShortId: newSessionShort,
+      riskLevel: 'low',
+    });
+    await refreshCommercial(fbUser.uid);
+  };
+
+  const handleSubmitOrder = async (params: {
+    product: Product;
+    provider: PaymentProvider;
+    externalRef: string;
+    receiptNote: string;
+  }) => {
+    if (!fbUser) return;
+    await createPendingSubscriptionOrder({
+      uid: fbUser.uid,
+      email: fbUser.email ?? '',
+      displayName: profile?.displayName ?? fbUser.displayName ?? 'Student',
+      product: params.product,
+      provider: params.provider,
+      externalRef: params.externalRef,
+      receiptNote: params.receiptNote,
+    });
+    await refreshCommercial(fbUser.uid);
+  };
+
+  const handleToggleTask = async (stableTaskKey: string, nextVal: boolean) => {
+    if (!fbUser) return;
+    setProgressMap((prev) => ({ ...prev, [stableTaskKey]: nextVal }));
+    try {
+      await toggleStudentTaskProgress(
+        fbUser.uid,
+        plan?.id ?? selectedPlanId,
+        stableTaskKey,
+        nextVal,
+      );
+    } catch {
+      setProgressMap((prev) => ({ ...prev, [stableTaskKey]: !nextVal }));
+    }
+  };
+
+  const isDeviceBlocked =
+    Boolean(fbUser) &&
+    deviceState !== null &&
+    (deviceState.status === 'challenge_required' ||
+      deviceState.status === 'cooldown_blocked' ||
+      deviceState.status === 'session_replaced');
+
+  return (
+    <div className="min-h-screen bg-white dark:bg-[#070d19] text-slate-900 dark:text-slate-100 flex flex-col">
+      {/* Crisp 3-Zone Top Bar */}
+      <header className="sticky top-0 z-40 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/92 dark:bg-[#070d19]/92 backdrop-blur-md">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 h-[68px] flex items-center justify-between gap-6">
+          {/* Zone 1: Seamless Brand Mark + Wordmark */}
+          <button
+            type="button"
+            onClick={() => setView('catalog')}
+            className="inline-flex items-center gap-2.5 text-lg font-extrabold tracking-tight text-[#0b2545] dark:text-white whitespace-nowrap shrink-0"
+          >
+            <img
+              src={LOGO_SRC}
+              alt="Sinai QB"
+              className="h-10 w-10 object-contain shrink-0 mix-blend-multiply dark:mix-blend-normal dark:bg-white dark:rounded-lg dark:p-0.5"
+            />
+            <span className="tracking-tight">
+              Sinai <span className="text-[#c2841a] dark:text-[#e2ac49]">QB</span>
+            </span>
+          </button>
+
+          {/* Zone 2: Concise single-line nav links */}
+          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600 dark:text-slate-400">
+            <button
+              type="button"
+              onClick={() => setView('catalog')}
+              className={`whitespace-nowrap shrink-0 transition-colors hover:text-[#0b2545] dark:hover:text-white ${
+                view === 'catalog'
+                  ? 'text-[#0b2545] dark:text-white font-semibold underline underline-offset-8 decoration-2 decoration-[#c2841a] dark:decoration-[#e2ac49]'
+                  : ''
+              }`}
+            >
+              {t.navCatalog}
+            </button>
+            <button
+              type="button"
+              onClick={() => setView('qbank')}
+              className={`whitespace-nowrap shrink-0 transition-colors hover:text-[#0b2545] dark:hover:text-white ${
+                view === 'qbank'
+                  ? 'text-[#0b2545] dark:text-white font-semibold underline underline-offset-8 decoration-2 decoration-[#c2841a] dark:decoration-[#e2ac49]'
+                  : ''
+              }`}
+            >
+              {t.navQBank}
+            </button>
+            <button
+              type="button"
+              onClick={() => setView('planner')}
+              className={`whitespace-nowrap shrink-0 transition-colors hover:text-[#0b2545] dark:hover:text-white ${
+                view === 'planner'
+                  ? 'text-[#0b2545] dark:text-white font-semibold underline underline-offset-8 decoration-2 decoration-[#c2841a] dark:decoration-[#e2ac49]'
+                  : ''
+              }`}
+            >
+              {t.navPlanner}
+            </button>
+            {fbUser && (
+              <button
+                type="button"
+                onClick={() => setView('account')}
+                className={`whitespace-nowrap shrink-0 transition-colors hover:text-[#0b2545] dark:hover:text-white ${
+                  view === 'account'
+                    ? 'text-[#0b2545] dark:text-white font-semibold underline underline-offset-8 decoration-2 decoration-[#c2841a] dark:decoration-[#e2ac49]'
+                    : ''
+                }`}
+              >
+                {t.navSecurity}
+              </button>
+            )}
+            {fbUser && showAdminNav && (
+              <button
+                type="button"
+                onClick={() => setView('admin')}
+                className={`whitespace-nowrap shrink-0 transition-colors hover:text-[#0b2545] dark:hover:text-white ${
+                  view === 'admin'
+                    ? 'text-[#0b2545] dark:text-white font-semibold underline underline-offset-8 decoration-2 decoration-[#c2841a] dark:decoration-[#e2ac49]'
+                    : ''
+                }`}
+              >
+                {t.navAdmin}
+              </button>
+            )}
+          </nav>
+
+          {/* Zone 3: Compact Primary Action + Utility */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleToggleLocale}
+              title="Toggle Arabic / English"
+              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            >
+              <Globe className="h-4 w-4" />
+              <span>{locale === 'ar' ? 'EN' : 'ع'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setDark((d) => !d)}
+              title="Toggle Theme"
+              className="rounded-lg p-2 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            >
+              {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+            {fbUser ? (
+              <button
+                type="button"
+                onClick={() => void logOut()}
+                className="rounded-lg border border-slate-300 dark:border-slate-700 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
+              >
+                {t.signOut}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void handleSignIn()}
+                className="rounded-lg bg-[#0b2545] dark:bg-[#c88a1e] px-4 py-2 text-xs font-semibold text-white hover:bg-[#081c36] dark:hover:bg-[#b07716] transition-colors whitespace-nowrap shrink-0"
+              >
+                {t.signIn}
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* Mobile Navigation Strip (Compact) */}
+      <div className="md:hidden border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-3 py-2 flex items-center gap-1 overflow-x-auto">
+        {(
+          [
+            ['catalog', t.navCatalog, true],
+            ['qbank', t.navQBank, true],
+            ['planner', t.navPlanner, true],
+            ['account', t.navSecurity, Boolean(fbUser)],
+            ['admin', t.navAdmin, Boolean(fbUser && showAdminNav)],
+          ] as Array<[View, string, boolean]>
+        )
+          .filter(([, , show]) => show)
+          .map(([v, label]) => (
+            <button
+              key={v}
+              type="button"
+              onClick={() => setView(v)}
+              className={`px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 ${
+                view === v
+                  ? 'bg-[#0b2545] dark:bg-[#c88a1e] text-white'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+      </div>
+
+      {/* Super Admin Owner Preview Bar (Visible ONLY to the platform owner) */}
+      {fbUser && isOwner && (
+        <div className="border-b border-[#c88a1e]/30 bg-[#0b2545] text-white">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-2 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-bold text-[#f0c775]">
+                {locale === 'ar' ? 'وضع المالك (ظاهر لك فقط):' : 'Owner View (Only visible to you):'}
+              </span>
+              <div className="inline-flex items-center rounded-lg bg-white/10 p-0.5">
+                {(
+                  [
+                    ['owner', locale === 'ar' ? 'المالك (كل شيء مفتوح)' : 'Owner (Full Access)'],
+                    ['student_subscribed', locale === 'ar' ? 'معاينة طالب مشترك' : 'Subscribed Student'],
+                    ['student_locked', locale === 'ar' ? 'معاينة طالب غير مشترك' : 'Locked Student'],
+                  ] as Array<[OwnerPreviewMode, string]>
+                ).map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => {
+                      setOwnerPreviewMode(mode);
+                      if (mode !== 'owner' && view === 'admin') {
+                        setView('catalog');
+                      }
+                    }}
+                    className={`rounded-md px-2.5 py-1 font-semibold transition-colors whitespace-nowrap ${
+                      ownerPreviewMode === mode
+                        ? 'bg-[#c88a1e] text-white'
+                        : 'text-slate-200 hover:text-white'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 font-semibold text-slate-200">
+              <button
+                type="button"
+                onClick={() => setView('planner')}
+                className="hover:text-[#f0c775] underline underline-offset-4 transition-colors"
+              >
+                {locale === 'ar' ? 'افتح خطة المذاكرة' : 'Open Study Plan'}
+              </button>
+              <span className="text-white/30">·</span>
+              <button
+                type="button"
+                onClick={() => setView('qbank')}
+                className="hover:text-[#f0c775] underline underline-offset-4 transition-colors"
+              >
+                {locale === 'ar' ? 'افتح بنك الأسئلة' : 'Open Question Bank'}
+              </button>
+              <span className="text-white/30">·</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setOwnerPreviewMode('owner');
+                  setView('admin');
+                }}
+                className="hover:text-[#f0c775] underline underline-offset-4 transition-colors"
+              >
+                {locale === 'ar' ? 'لوحة الإدارة' : 'Admin Console'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Main Content — Full-bleed for Landing Storefront, Contained for Workspaces */}
+      <main
+        className={`flex-1 w-full ${
+          view === 'catalog' && !isDeviceBlocked
+            ? ''
+            : 'mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-8'
+        }`}
+      >
+        <ErrorBoundary>
+          {!authReady ? (
+            <div className="py-28 flex flex-col items-center justify-center gap-3 text-sm text-slate-500">
+              <div className="h-7 w-7 rounded-full border-2 border-[#0b2545]/20 border-t-[#c2841a] animate-spin" />
+              <span>{locale === 'ar' ? 'جاري تحميل المنصة...' : 'Loading Sinai QB...'}</span>
+            </div>
+          ) : isDeviceBlocked && deviceState ? (
+            <DeviceChallengeModal
+              locale={locale}
+              status={
+                deviceState.status === 'session_replaced'
+                  ? 'session_replaced'
+                  : deviceState.status === 'cooldown_blocked'
+                    ? 'cooldown_blocked'
+                    : 'challenge_required'
+              }
+              activeDeviceLabel={deviceState.activeDeviceLabel}
+              remainingCooldownDays={deviceState.remainingCooldownDays}
+              verificationPreviewCode={deviceState.verificationPreviewCode}
+              onConfirmSwitch={handleConfirmDeviceSwitch}
+              onSignOut={() => void logOut()}
+            />
+          ) : view === 'catalog' ? (
+            <LandingStorefront
+              locale={locale}
+              isAuthenticated={Boolean(fbUser)}
+              unlockedPlanIds={unlockedPlanIds}
+              unlockedQBankModuleIds={unlockedQBankModuleIds}
+              hasQBankAccess={effectiveQBankAccess}
+              products={products}
+              entitlements={ownerPreviewMode === 'student_locked' ? [] : entitlements}
+              subscriptions={ownerPreviewMode === 'student_locked' ? [] : subscriptions}
+              initialCheckoutProductId={pendingCheckoutProductId}
+              onClearInitialCheckout={() => setPendingCheckoutProductId(null)}
+              onSignIn={() => void handleSignIn()}
+              onSubmitOrder={handleSubmitOrder}
+              onNavigate={(v) => setView(v)}
+              onOpenPlan={handleOpenPlan}
+            />
+          ) : view === 'planner' ? (
+            <PlannerWorkspace
+              locale={locale}
+              unlockedPlanIds={unlockedPlanIds}
+              loading={plannerLoading}
+              faculties={faculties}
+              availablePlans={availablePlans}
+              products={products}
+              plan={
+                isSelectedPlanUnlocked
+                  ? plan
+                  : availablePlans.find((p) => p.id === selectedPlanId) ?? null
+              }
+              versions={isSelectedPlanUnlocked ? planVersions : []}
+              modules={modules}
+              days={isSelectedPlanUnlocked ? planDays : []}
+              tasks={isSelectedPlanUnlocked ? planTasks : []}
+              progressMap={progressMap}
+              onSelectPlan={setSelectedPlanId}
+              onToggleTask={handleToggleTask}
+              onSubscribePlan={handleSubscribePlan}
+            />
+          ) : view === 'qbank' ? (
+            <QuestionBankWorkspace
+              locale={locale}
+              unlockedModuleIds={unlockedQBankModuleIds}
+              canRecordCloudAttempt={Boolean(fbUser && hasQBankAccess && ownerPreviewMode !== 'student_locked')}
+              loading={qbankLoading}
+              userDisplayName={profile?.displayName ?? fbUser?.displayName ?? 'Student'}
+              userUid={fbUser?.uid ?? 'guest'}
+              userEmail={fbUser?.email ?? ''}
+              sessionShortId={deviceState?.sessionShortId ?? 's_active'}
+              products={products}
+              modules={modules}
+              questions={questions}
+              exams={exams}
+              attempts={attempts}
+              onLoadExplanations={fetchExplanationsForQuestions}
+              onStartAttempt={(params) =>
+                createExamAttempt({
+                  userId: fbUser!.uid,
+                  ...params,
+                })
+              }
+              onSubmitAttempt={async (params) => {
+                await submitExamAttempt(params);
+                const refreshed = await fetchQuestionBankData(fbUser!.uid);
+                setAttempts(refreshed.attempts);
+              }}
+              onSubscribeProduct={handleSubscribeProduct}
+              onGoToCatalog={() => {
+                setView('catalog');
+                window.setTimeout(() => {
+                  document.getElementById('catalog')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }, 60);
+              }}
+            />
+          ) : view === 'account' && fbUser ? (
+            <AccountSecurityPanel
+              locale={locale}
+              email={fbUser.email ?? ''}
+              displayName={profile?.displayName ?? fbUser.displayName ?? 'Student'}
+              role={role}
+              products={products}
+              entitlements={entitlements}
+              subscriptions={subscriptions}
+              devices={devices}
+              activeSession={activeSession}
+              loginEvents={loginEvents}
+              policy={policy}
+            />
+          ) : view === 'admin' && fbUser && isStaff ? (
+            <AdminConsole
+              locale={locale}
+              actorRole={role}
+              isSeeded={isSeeded}
+              products={products}
+              faculties={faculties}
+              availablePlans={availablePlans}
+              modules={modules}
+              currentPlanVersion={plan?.versionNumber ?? 1}
+              users={adminUsers}
+              subscriptions={adminSubs}
+              payments={adminPayments}
+              securityEvents={adminSecEvents}
+              activeSessions={adminSessions}
+              auditLogs={adminAudits}
+              roles={adminRoles}
+              allQuestions={adminQuestions}
+              policy={policy}
+              onRefresh={refreshAdmin}
+              onSeedCatalog={() => seedInitialCatalog(fbUser.uid, fbUser.email ?? '')}
+              onSyncRealCatalog={async () => {
+                await syncRealCatalogOnly(fbUser.uid, fbUser.email ?? '');
+                await syncArishMedY2S1OfficialPlan(fbUser.uid, fbUser.email ?? '');
+                await syncGrade9OfficialPlans(fbUser.uid, fbUser.email ?? '');
+                setCatalogSyncVersion((v) => v + 1);
+              }}
+              onCreateFullPlan={async (params) => {
+                await adminCreateFullPlan({
+                  actorUid: fbUser.uid,
+                  actorEmail: fbUser.email ?? '',
+                  ...params,
+                });
+              }}
+              onUpdateProduct={async (params) => {
+                await adminUpdateProductPricing({
+                  actorUid: fbUser.uid,
+                  actorEmail: fbUser.email ?? '',
+                  ...params,
+                });
+              }}
+              onApprovePayment={(pay, sub) =>
+                adminApprovePayment({
+                  actorUid: fbUser.uid,
+                  actorEmail: fbUser.email ?? '',
+                  payment: pay,
+                  subscription: sub,
+                }).then(() => undefined)
+              }
+              onRejectPayment={(pay, sub) =>
+                adminRejectPayment({
+                  actorUid: fbUser.uid,
+                  actorEmail: fbUser.email ?? '',
+                  payment: pay,
+                  subscription: sub,
+                })
+              }
+              onRevokeSub={(sub, reason) =>
+                adminRevokeSubscription({
+                  actorUid: fbUser.uid,
+                  actorEmail: fbUser.email ?? '',
+                  subscription: sub,
+                  reason,
+                })
+              }
+              onGrantComplimentarySub={async (params) => {
+                await adminGrantComplimentarySubscription({
+                  actorUid: fbUser.uid,
+                  actorEmail: fbUser.email ?? '',
+                  ...params,
+                });
+              }}
+              onResetDevices={(targetUserId, reason) =>
+                adminResetUserDevices({
+                  actorUid: fbUser.uid,
+                  actorEmail: fbUser.email ?? '',
+                  targetUserId,
+                  reason,
+                })
+              }
+              onResolveEvent={(eventId) => adminResolveSecurityEvent(fbUser.uid, eventId)}
+              onSavePolicy={(pol) =>
+                adminSaveSecurityPolicy(fbUser.uid, fbUser.email ?? '', pol)
+              }
+              onPublishPlanVersion={async (params) => {
+                await adminPublishPlanVersion({
+                  actorUid: fbUser.uid,
+                  actorEmail: fbUser.email ?? '',
+                  ...params,
+                });
+              }}
+              onCreateQuestion={async (params) => {
+                await adminCreateQuestion({
+                  actorUid: fbUser.uid,
+                  actorEmail: fbUser.email ?? '',
+                  ...params,
+                });
+              }}
+              onAssignRole={(targetUid, targetEmail, targetRole) =>
+                adminAssignUserRole({
+                  actorUid: fbUser.uid,
+                  actorEmail: fbUser.email ?? '',
+                  targetUid,
+                  targetEmail,
+                  role: targetRole,
+                })
+              }
+            />
+          ) : null}
+        </ErrorBoundary>
+      </main>
+
+      {/* Flagship Deep Navy Editorial Footer */}
+      <footer className="bg-[#07192f] text-slate-300 border-t border-white/10">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-12 grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
+          <div className="md:col-span-6 space-y-3">
+            <div className="inline-flex items-center gap-3">
+              <img
+                src={LOGO_SRC}
+                alt="Sinai QB"
+                className="h-9 w-9 object-contain rounded-lg bg-white p-0.5 shrink-0"
+              />
+              <span className="text-lg font-extrabold tracking-tight text-white">
+                Sinai <span className="text-[#e2ac49]">QB</span>
+              </span>
+            </div>
+            <p className="text-sm text-slate-400 max-w-md leading-relaxed">
+              {t.facultySubtitle}
+            </p>
+          </div>
+
+          <div className="md:col-span-3 space-y-2.5 text-sm">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#e2ac49]">
+              {locale === 'ar' ? 'الأقسام' : 'Navigation'}
+            </p>
+            <div className="flex flex-col items-start gap-2 text-slate-300">
+              <button
+                type="button"
+                onClick={() => setView('catalog')}
+                className="hover:text-white transition-colors"
+              >
+                {t.navCatalog}
+              </button>
+              <button
+                type="button"
+                onClick={() => setView('qbank')}
+                className="hover:text-white transition-colors"
+              >
+                {t.navQBank}
+              </button>
+              <button
+                type="button"
+                onClick={() => setView('planner')}
+                className="hover:text-white transition-colors"
+              >
+                {t.navPlanner}
+              </button>
+            </div>
+          </div>
+
+          <div className="md:col-span-3 space-y-2.5 text-sm">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#e2ac49]">
+              {locale === 'ar' ? 'الدفع والدعم الفني' : 'Payments & Support'}
+            </p>
+            <p className="text-slate-400 leading-relaxed">
+              Vodafone Cash · InstaPay
+            </p>
+            <div className="flex flex-wrap items-center gap-2 font-mono text-xs font-semibold">
+              <span dir="ltr" className="text-white">
+                {SUPPORT_PHONE_DISPLAY}
+              </span>
+              <span className="text-slate-600">·</span>
+              <span dir="ltr" className="text-[#e2ac49]">
+                {SUPPORT_HANDLE}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 pt-1 text-xs font-semibold">
+              <a
+                href={WHATSAPP_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-emerald-400 hover:text-emerald-300 underline underline-offset-4 transition-colors"
+              >
+                {locale === 'ar' ? 'واتساب' : 'WhatsApp'} ({SUPPORT_HANDLE})
+              </a>
+              <span className="text-slate-600">·</span>
+              <a
+                href={TELEGRAM_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-sky-400 hover:text-sky-300 underline underline-offset-4 transition-colors"
+              >
+                {locale === 'ar' ? 'تليجرام' : 'Telegram'} ({SUPPORT_HANDLE})
+              </a>
+            </div>
+          </div>
+        </div>
+
+        <div className="border-t border-white/10">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-5 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-400">
+            <span>
+              {locale === 'ar'
+                ? '© 2026 منصة Sinai QB — جميع الحقوق محفوظة'
+                : '© 2026 Sinai QB — All rights reserved'}
+            </span>
+            <span>
+              {locale === 'ar'
+                ? 'سيناء · مصر'
+                : 'Sinai · Egypt'}
+            </span>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+}

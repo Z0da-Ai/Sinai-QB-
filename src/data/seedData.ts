@@ -1,0 +1,384 @@
+import type {
+  Faculty,
+  Cohort,
+  ModuleItem,
+  Product,
+  PlanDay,
+  PlanTask,
+  QuestionItem,
+  QuestionExplanation,
+  ExamConfig,
+} from '../types/domain.ts';
+import {
+  ARISH_MED_Y2_S1_DAYS,
+  ARISH_MED_Y2_S1_MODULES,
+  ARISH_MED_Y2_S1_TASKS,
+} from './arishMedY2S1Plan.ts';
+import {
+  GRADE9_AR_BUNDLE,
+  GRADE9_LANG_BUNDLE,
+} from './grade9Plans.ts';
+
+export interface SeedPlanMeta {
+  id: string;
+  facultyId: string;
+  cohortId: string;
+  titleEn: string;
+  titleAr: string;
+  changelogNote: string;
+}
+
+// -----------------------------------------------------------------------------
+// Real Published Faculties, Cohorts & Modules ONLY (Zero Fake/Dummy Entries)
+// -----------------------------------------------------------------------------
+
+export const SEED_FACULTIES: Faculty[] = [
+  {
+    id: 'arish_medicine',
+    code: 'ARISH_MED',
+    universityName: 'Arish University',
+    nameEn: 'Faculty of Medicine',
+    nameAr: 'كلية الطب البشري',
+    isActive: true,
+  },
+  {
+    id: 'prep_stage_eg',
+    code: 'PREP_3',
+    universityName: 'Egyptian Ministry of Education (General)',
+    nameEn: '3rd Preparatory — General',
+    nameAr: 'تالتة إعدادي — عام',
+    isActive: true,
+  },
+  {
+    id: 'prep_stage_lang',
+    code: 'PREP_3_LANG',
+    universityName: 'Egyptian Ministry of Education (Languages)',
+    nameEn: '3rd Preparatory — Languages',
+    nameAr: 'تالتة إعدادي — لغات',
+    isActive: true,
+  },
+];
+
+export const SEED_COHORTS: Cohort[] = [
+  {
+    id: 'med_y2_s1',
+    facultyId: 'arish_medicine',
+    yearNumber: 2,
+    labelEn: 'Year 2 · Semester 1',
+    labelAr: 'الفرقة الثانية · الترم الأول',
+    semesterLabelEn: 'Semester 1 — RES, BLL & CVS',
+    semesterLabelAr: 'الترم الأول — RES و BLL و CVS',
+    isActive: true,
+  },
+  {
+    id: 'prep3_t1',
+    facultyId: 'prep_stage_eg',
+    yearNumber: 3,
+    labelEn: '3rd Prep General · Term 1',
+    labelAr: 'تالتة إعدادي عام · الترم الأول',
+    semesterLabelEn: 'Term 1 — 25-Day Study & Catch-Up Plan',
+    semesterLabelAr: 'الترم الأول — خطة المذاكرة والإنقاذ (25 يومًا)',
+    isActive: true,
+  },
+  {
+    id: 'prep3_lang_t1',
+    facultyId: 'prep_stage_lang',
+    yearNumber: 3,
+    labelEn: '3rd Prep Languages · Term 1',
+    labelAr: 'تالتة إعدادي لغات · الترم الأول',
+    semesterLabelEn: 'Term 1 — 25-Day Study & Catch-Up Plan (Languages)',
+    semesterLabelAr: 'الترم الأول — خطة المذاكرة والإنقاذ لغات (25 يومًا)',
+    isActive: true,
+  },
+];
+
+export const SEED_MODULES: ModuleItem[] = [
+  ...ARISH_MED_Y2_S1_MODULES,
+  ...GRADE9_AR_BUNDLE.modules,
+  ...GRADE9_LANG_BUNDLE.modules,
+];
+
+// -----------------------------------------------------------------------------
+// Real Packages: Arish Medicine Y2 S1 (Full Finals Bundle 150 EGP, Single Modules
+// RES & BLL 50 EGP each, Study Plan 50 EGP) + Grade 9 Study Plans (50 EGP each)
+// -----------------------------------------------------------------------------
+
+export const SEED_PRODUCTS: Product[] = [
+  {
+    id: 'prod_bundle_y2_s1_finals',
+    code: 'academic_bundle',
+    planId: 'plan_y2_s1',
+    moduleIds: ['mod_res', 'mod_bll', 'mod_cvs'],
+    nameEn: 'Arish Med Y2 Finals Bundle (All 3 Modules + Plan)',
+    nameAr: 'باقة الفاينلز الشاملة — كل الموديولات + الخطة (طب العريش)',
+    descriptionEn:
+      'All-inclusive Term 1 Finals bundle: RES (861 Q) + BLL (587 Q) + CVS (auto-unlocked when added) plus the Arish Medicine Y2 S1 Excellence & Catch-Up Study Plan.',
+    descriptionAr:
+      'الباقة الشاملة لطلاب الفرقة الثانية طب العريش: تشمل بنوك أسئلة الترم الأول الثلاثة (RES بـ 861 سؤال + BLL بـ 587 سؤال + CVS تلقائيًا فور رفعه) مع خطة الامتياز ولم المتراكم كاملة.',
+    priceEgp: 150,
+    compareAtEgp: 200,
+    durationDays: 180,
+    grantsPlanner: true,
+    grantsQBank: true,
+    isActive: true,
+  },
+  {
+    id: 'prod_qbank_res',
+    code: 'question_bank',
+    moduleIds: ['mod_res'],
+    nameEn: 'Respiratory Module QBank (RES) — 861 Questions',
+    nameAr: 'بنك أسئلة موديول الجهاز التنفسي (RES)',
+    descriptionEn:
+      '861 Arish Medicine Y2 Respiratory questions (815 MCQ + 46 MEQ) with Arabic explanations, High-Yield filter, Active Recall, and Spaced Repetition.',
+    descriptionAr:
+      '861 سؤالًا لطب العريش الفرقة الثانية (815 اختيار من متعدد + 46 مقالي MEQ) بالشرح العربي، وتصنيف الأقسام، والأسئلة الأهم، والاسترجاع النشط، والتكرار المتباعد.',
+    priceEgp: 50,
+    durationDays: 180,
+    grantsPlanner: false,
+    grantsQBank: true,
+    isActive: true,
+  },
+  {
+    id: 'prod_qbank_bll',
+    code: 'question_bank',
+    moduleIds: ['mod_bll'],
+    nameEn: 'Blood & Lymph Module QBank (BLL) — 587 Questions',
+    nameAr: 'بنك أسئلة موديول الدم واللمف (BLL)',
+    descriptionEn:
+      '587 Arish Medicine Y2 Blood & Lymph questions (539 MCQ + 48 MEQ) with Arabic explanations, High-Yield filter, Active Recall, and Spaced Repetition.',
+    descriptionAr:
+      '587 سؤالًا لطب العريش الفرقة الثانية (539 اختيار من متعدد + 48 مقالي MEQ) بالشرح العربي، وتصنيف المواد، والأسئلة الأهم، والاسترجاع النشط، والتكرار المتباعد.',
+    priceEgp: 50,
+    durationDays: 180,
+    grantsPlanner: false,
+    grantsQBank: true,
+    isActive: true,
+  },
+  {
+    id: 'prod_plan_y2_s1',
+    code: 'academic_planner',
+    planId: 'plan_y2_s1',
+    nameEn: 'Arish Medicine · Year 2 Term 1 Study Plan',
+    nameAr: 'خطة الامتياز — طب العريش (الفرقة الثانية · ترم أول)',
+    descriptionEn:
+      'Complete 52-day study plan covering RES, BLL, CVS, and Research 1.2 with 172 daily tasks and persistent progress tracking.',
+    descriptionAr:
+      'خطة مذاكرة متكاملة لمدة 52 يومًا تغطي موديولات RES و BLL و CVS ومشروع البحث 1.2 بإجمالي 172 مهمة يومية مع حفظ تلقائي لإنجازك.',
+    priceEgp: 50,
+    durationDays: 180,
+    grantsPlanner: true,
+    grantsQBank: false,
+    isActive: true,
+  },
+  {
+    id: 'prod_plan_prep3_t1',
+    code: 'academic_planner',
+    planId: 'plan_prep3_t1',
+    nameEn: '3rd Prep General · Term 1 Study Plan',
+    nameAr: 'خطة المذاكرة والإنقاذ — تالتة إعدادي عام (ترم أول)',
+    descriptionEn:
+      'Complete 25-day study and catch-up plan for 3rd Preparatory (General) with 140 structured daily tasks across all Term 1 subjects.',
+    descriptionAr:
+      'خطة مذاكرة وإنقاذ متكاملة لمدة 25 يومًا للصف الثالث الإعدادي (عام) بإجمالي 140 مهمة يومية منظمة لجميع مواد الترم الأول.',
+    priceEgp: 50,
+    durationDays: 180,
+    grantsPlanner: true,
+    grantsQBank: false,
+    isActive: true,
+  },
+  {
+    id: 'prod_plan_prep3_lang_t1',
+    code: 'academic_planner',
+    planId: 'plan_prep3_lang_t1',
+    nameEn: '3rd Prep Languages · Term 1 Study Plan',
+    nameAr: 'خطة المذاكرة والإنقاذ — تالتة إعدادي لغات (ترم أول)',
+    descriptionEn:
+      'Complete 25-day study and catch-up plan for 3rd Preparatory (Languages) with 140 daily tasks covering Math, Science, English, Arabic, and more.',
+    descriptionAr:
+      'خطة مذاكرة وإنقاذ متكاملة لمدة 25 يومًا للصف الثالث الإعدادي (لغات) بإجمالي 140 مهمة يومية شاملة Math و Science و English وباقي المواد.',
+    priceEgp: 50,
+    durationDays: 180,
+    grantsPlanner: true,
+    grantsQBank: false,
+    isActive: true,
+  },
+];
+
+// Legacy generic products deactivated in Firestore (products rules forbid hard delete)
+export const LEGACY_DEACTIVATED_PRODUCTS: Product[] = [
+  {
+    id: 'prod_planner',
+    code: 'academic_planner',
+    nameEn: 'Legacy Planner Package',
+    nameAr: 'باقة خطط سابقة (موقوفة)',
+    descriptionEn: 'Retired generic package replaced by dedicated per-plan packages.',
+    descriptionAr: 'باقة عامة قديمة تم استبدالها بباقة مستقلة لكل خطة.',
+    priceEgp: 50,
+    durationDays: 180,
+    grantsPlanner: true,
+    grantsQBank: false,
+    isActive: false,
+  },
+  {
+    id: 'prod_qbank',
+    code: 'question_bank',
+    nameEn: 'Question Bank (Retired Placeholder)',
+    nameAr: 'بنك الأسئلة (غير مفعّل حاليًا)',
+    descriptionEn: 'Not currently offered until real question banks are published.',
+    descriptionAr: 'غير متاح حاليًا لحين إضافة بنوك الأسئلة الفعلية.',
+    priceEgp: 0,
+    durationDays: 180,
+    grantsPlanner: false,
+    grantsQBank: true,
+    isActive: false,
+  },
+  {
+    id: 'prod_qbank_y2_s1_all',
+    code: 'question_bank',
+    moduleIds: ['mod_res', 'mod_bll', 'mod_cvs'],
+    nameEn: 'Retired 3-Module QBank Package',
+    nameAr: 'باقة الـ 3 موديولات السابقة (موقوفة)',
+    descriptionEn: 'Retired package replaced by individual 50 EGP modules and the 150 EGP Full Finals Bundle.',
+    descriptionAr: 'تم استبدالها بباقة الموديول المنفرد (50 ج.م) والباقة الشاملة (150 ج.م).',
+    priceEgp: 120,
+    durationDays: 180,
+    grantsPlanner: false,
+    grantsQBank: true,
+    isActive: false,
+  },
+  {
+    id: 'prod_bundle',
+    code: 'academic_bundle',
+    nameEn: 'Bundle (Retired Placeholder)',
+    nameAr: 'الباقة الشاملة (غير مفعّلة حاليًا)',
+    descriptionEn: 'Retired placeholder package.',
+    descriptionAr: 'باقة سابقة غير مفعّلة حاليًا.',
+    priceEgp: 0,
+    durationDays: 180,
+    grantsPlanner: true,
+    grantsQBank: true,
+    isActive: false,
+  },
+];
+
+export const SEED_PLAN_DAYS: PlanDay[] = ARISH_MED_Y2_S1_DAYS;
+export const SEED_PLAN_TASKS: PlanTask[] = ARISH_MED_Y2_S1_TASKS;
+
+// Real Grade 9 Plans (exported under existing names so all imports remain clean)
+export const EXTRA_STUDY_PLANS: SeedPlanMeta[] = [
+  {
+    id: GRADE9_AR_BUNDLE.meta.id,
+    facultyId: GRADE9_AR_BUNDLE.meta.facultyId,
+    cohortId: GRADE9_AR_BUNDLE.meta.cohortId,
+    titleEn: GRADE9_AR_BUNDLE.meta.titleEn,
+    titleAr: GRADE9_AR_BUNDLE.meta.titleAr,
+    changelogNote: GRADE9_AR_BUNDLE.meta.changelogNote,
+  },
+  {
+    id: GRADE9_LANG_BUNDLE.meta.id,
+    facultyId: GRADE9_LANG_BUNDLE.meta.facultyId,
+    cohortId: GRADE9_LANG_BUNDLE.meta.cohortId,
+    titleEn: GRADE9_LANG_BUNDLE.meta.titleEn,
+    titleAr: GRADE9_LANG_BUNDLE.meta.titleAr,
+    changelogNote: GRADE9_LANG_BUNDLE.meta.changelogNote,
+  },
+];
+
+export const EXTRA_PLAN_DAYS: PlanDay[] = [
+  ...GRADE9_AR_BUNDLE.days,
+  ...GRADE9_LANG_BUNDLE.days,
+];
+
+export const EXTRA_PLAN_TASKS: PlanTask[] = [
+  ...GRADE9_AR_BUNDLE.tasks,
+  ...GRADE9_LANG_BUNDLE.tasks,
+];
+
+// No fake/dummy questions or exams
+export const SEED_QUESTIONS: Array<{ q: QuestionItem; exp: QuestionExplanation }> = [];
+export const SEED_EXAMS: ExamConfig[] = [];
+
+// -----------------------------------------------------------------------------
+// Explicit IDs of Legacy Fake/Dummy Seed Documents to Purge from Live Firestore
+// -----------------------------------------------------------------------------
+
+export const FAKE_LEGACY_PLAN_IDS: string[] = [
+  'plan_prep3_t2',
+  'plan_prep3_lang_t2',
+  'plan_sec3_final',
+  'plan_sec3_lang_final',
+];
+
+export const FAKE_LEGACY_FACULTY_IDS: string[] = [
+  'sec_stage_eg',
+  'sec_stage_lang',
+  'arish_dentistry',
+  'arish_pharmacy',
+  'arish_engineering',
+  'arish_science',
+  'arish_computer_ai',
+  'arish_education',
+  'arish_agriculture',
+  'arish_arts',
+  'arish_commerce',
+  'nsu_medicine',
+  'nsu_dentistry',
+  'nsu_pharmacy',
+  'nsu_engineering',
+  'nsu_cs',
+  'nsu_nursing',
+  'nsu_physical_therapy',
+  'nsu_business',
+];
+
+export const FAKE_LEGACY_COHORT_IDS: string[] = [
+  'med_y3_s1',
+  'prep3_t2',
+  'prep3_lang_t2',
+  'sec3_final',
+  'sec3_lang_final',
+];
+
+export const FAKE_LEGACY_MODULE_IDS: string[] = [
+  'mod_renal',
+  'mod_pharm',
+  'p3t2_arb',
+  'p3t2_mth',
+  'p3t2_eng',
+  'p3t2_sci',
+  'p3t2_soc',
+  'sec_arb',
+  'sec_phy',
+  'sec_chm',
+  'sec_bio',
+  'sec_eng',
+  'p3lt2_mth',
+  'p3lt2_sci',
+  'p3lt2_eng',
+  'p3lt2_arb',
+  'p3lt2_soc',
+  'secl_phy',
+  'secl_chm',
+  'secl_bio',
+  'secl_eng',
+  'secl_arb',
+];
+
+export const FAKE_LEGACY_QUESTION_IDS: string[] = [
+  'q_cvs_01',
+  'q_cvs_02',
+  'q_cvs_03',
+  'q_resp_01',
+  'q_resp_02',
+  'q_renal_01',
+  'q_renal_02',
+  'q_pharm_01',
+  'q_pharm_02',
+  'q_pharm_03',
+];
+
+export const FAKE_LEGACY_EXAM_IDS: string[] = [
+  'exam_cvs_timed',
+  'exam_resp_mock',
+  'exam_y2_mixed',
+];

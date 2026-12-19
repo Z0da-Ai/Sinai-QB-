@@ -1,0 +1,453 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Student or staff account profile.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "facultyId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cohortId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "academicYear": { "type": "integer" },
+        "studentCode": { "type": "string", "maxLength": 40 },
+        "preferredLocale": { "type": "string", "enum": ["en", "ar"] },
+        "accountStatus": { "type": "string", "enum": ["active", "suspended", "review_required"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "preferredLocale", "accountStatus", "createdAt", "updatedAt"]
+    },
+    "UserRole": {
+      "title": "UserRole",
+      "description": "Trusted server-enforced RBAC role assignment.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["super_admin", "platform_admin", "academic_manager", "qbank_manager", "support_staff", "student"] },
+        "assignedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "role", "assignedBy", "updatedAt"]
+    },
+    "Faculty": {
+      "title": "Faculty",
+      "description": "University faculty unit.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 40 },
+        "universityName": { "type": "string", "maxLength": 120 },
+        "nameEn": { "type": "string", "maxLength": 120 },
+        "nameAr": { "type": "string", "maxLength": 120 },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["code", "universityName", "nameEn", "nameAr", "isActive"]
+    },
+    "Cohort": {
+      "title": "Cohort",
+      "description": "Academic batch/cohort under a faculty.",
+      "type": "object",
+      "properties": {
+        "facultyId": { "type": "string", "maxLength": 64 },
+        "yearNumber": { "type": "integer" },
+        "labelEn": { "type": "string", "maxLength": 100 },
+        "labelAr": { "type": "string", "maxLength": 100 },
+        "semesterLabelEn": { "type": "string", "maxLength": 100 },
+        "semesterLabelAr": { "type": "string", "maxLength": 100 },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["facultyId", "yearNumber", "labelEn", "labelAr", "semesterLabelEn", "semesterLabelAr", "isActive"]
+    },
+    "Module": {
+      "title": "Module",
+      "description": "Academic medical module.",
+      "type": "object",
+      "properties": {
+        "facultyId": { "type": "string", "maxLength": 64 },
+        "cohortId": { "type": "string", "maxLength": 64 },
+        "code": { "type": "string", "maxLength": 30 },
+        "nameEn": { "type": "string", "maxLength": 120 },
+        "nameAr": { "type": "string", "maxLength": 120 },
+        "accentColor": { "type": "string", "maxLength": 20 },
+        "examDate": { "type": "string", "maxLength": 20 },
+        "sortOrder": { "type": "integer" }
+      },
+      "required": ["facultyId", "cohortId", "code", "nameEn", "nameAr", "accentColor", "examDate", "sortOrder"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Independently purchasable commercial product.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "enum": ["academic_planner", "question_bank", "academic_bundle"] },
+        "nameEn": { "type": "string", "maxLength": 100 },
+        "nameAr": { "type": "string", "maxLength": 100 },
+        "descriptionEn": { "type": "string", "maxLength": 500 },
+        "descriptionAr": { "type": "string", "maxLength": 500 },
+        "priceEgp": { "type": "number" },
+        "compareAtEgp": { "type": "number" },
+        "durationDays": { "type": "integer" },
+        "grantsPlanner": { "type": "boolean" },
+        "grantsQBank": { "type": "boolean" },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["code", "nameEn", "nameAr", "priceEgp", "durationDays", "grantsPlanner", "grantsQBank", "isActive"]
+    },
+    "AcademicPlan": {
+      "title": "AcademicPlan",
+      "description": "Centrally authored versioned academic study plan.",
+      "type": "object",
+      "properties": {
+        "facultyId": { "type": "string", "maxLength": 64 },
+        "cohortId": { "type": "string", "maxLength": 64 },
+        "titleEn": { "type": "string", "maxLength": 160 },
+        "titleAr": { "type": "string", "maxLength": 160 },
+        "versionNumber": { "type": "integer" },
+        "status": { "type": "string", "enum": ["draft", "published", "archived"] },
+        "publishedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["facultyId", "cohortId", "titleEn", "titleAr", "versionNumber", "status", "publishedBy", "updatedAt"]
+    },
+    "PlanVersion": {
+      "title": "PlanVersion",
+      "description": "Immutable revision snapshot of an academic plan.",
+      "type": "object",
+      "properties": {
+        "planId": { "type": "string", "maxLength": 64 },
+        "versionNumber": { "type": "integer" },
+        "changelogNote": { "type": "string", "maxLength": 400 },
+        "publishedBy": { "type": "string", "maxLength": 128 },
+        "taskCount": { "type": "integer" },
+        "publishedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["planId", "versionNumber", "changelogNote", "publishedBy", "taskCount", "publishedAt"]
+    },
+    "PlanDay": {
+      "title": "PlanDay",
+      "description": "Official study day entry or exam milestone.",
+      "type": "object",
+      "properties": {
+        "planId": { "type": "string", "maxLength": 64 },
+        "studyDate": { "type": "string", "maxLength": 20 },
+        "labelEn": { "type": "string", "maxLength": 120 },
+        "labelAr": { "type": "string", "maxLength": 120 },
+        "isExamDay": { "type": "boolean" },
+        "examTitleEn": { "type": "string", "maxLength": 140 },
+        "examTitleAr": { "type": "string", "maxLength": 140 },
+        "moduleId": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["planId", "studyDate", "labelEn", "labelAr", "isExamDay"]
+    },
+    "PlanTask": {
+      "title": "PlanTask",
+      "description": "Version-safe official task referencing a stableTaskKey.",
+      "type": "object",
+      "properties": {
+        "planId": { "type": "string", "maxLength": 64 },
+        "planDayId": { "type": "string", "maxLength": 64 },
+        "moduleId": { "type": "string", "maxLength": 64 },
+        "stableTaskKey": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studyDate": { "type": "string", "maxLength": 20 },
+        "titleEn": { "type": "string", "maxLength": 200 },
+        "titleAr": { "type": "string", "maxLength": 200 },
+        "taskType": { "type": "string", "enum": ["lecture", "practical", "review", "exam"] },
+        "estimatedMinutes": { "type": "integer" },
+        "versionIntroduced": { "type": "integer" },
+        "isArchived": { "type": "boolean" }
+      },
+      "required": ["planId", "planDayId", "moduleId", "stableTaskKey", "studyDate", "titleEn", "titleAr", "taskType", "estimatedMinutes", "versionIntroduced", "isArchived"]
+    },
+    "StudentPlanProgress": {
+      "title": "StudentPlanProgress",
+      "description": "Student-owned completion progress mapped to stableTaskKey.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "planId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "stableTaskKey": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "isCompleted": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "planId", "stableTaskKey", "isCompleted", "updatedAt"]
+    },
+    "Question": {
+      "title": "Question",
+      "description": "Protected Question Bank item without embedded answer key.",
+      "type": "object",
+      "properties": {
+        "facultyId": { "type": "string", "maxLength": 64 },
+        "cohortId": { "type": "string", "maxLength": 64 },
+        "moduleId": { "type": "string", "maxLength": 64 },
+        "topicEn": { "type": "string", "maxLength": 120 },
+        "topicAr": { "type": "string", "maxLength": 120 },
+        "questionType": { "type": "string", "enum": ["mcq_single", "true_false"] },
+        "difficulty": { "type": "string", "enum": ["easy", "medium", "hard"] },
+        "stemEn": { "type": "string", "maxLength": 1200 },
+        "stemAr": { "type": "string", "maxLength": 1200 },
+        "options": { "type": "array" },
+        "status": { "type": "string", "enum": ["draft", "published", "archived"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["facultyId", "cohortId", "moduleId", "topicEn", "topicAr", "questionType", "difficulty", "stemEn", "stemAr", "options", "status", "createdBy", "updatedAt"]
+    },
+    "QuestionExplanation": {
+      "title": "QuestionExplanation",
+      "description": "Separate answer key and rationale document for post-submission review.",
+      "type": "object",
+      "properties": {
+        "questionId": { "type": "string", "maxLength": 64 },
+        "correctOptionId": { "type": "string", "maxLength": 10 },
+        "explanationEn": { "type": "string", "maxLength": 1600 },
+        "explanationAr": { "type": "string", "maxLength": 1600 },
+        "referenceNote": { "type": "string", "maxLength": 240 },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["questionId", "correctOptionId", "explanationEn", "explanationAr", "updatedBy"]
+    },
+    "Exam": {
+      "title": "Exam",
+      "description": "Mock, timed, or practice exam configuration.",
+      "type": "object",
+      "properties": {
+        "cohortId": { "type": "string", "maxLength": 64 },
+        "moduleId": { "type": "string", "maxLength": 64 },
+        "titleEn": { "type": "string", "maxLength": 140 },
+        "titleAr": { "type": "string", "maxLength": 140 },
+        "examMode": { "type": "string", "enum": ["practice", "mock", "timed"] },
+        "durationMinutes": { "type": "integer" },
+        "questionIds": { "type": "array" },
+        "randomizeQuestions": { "type": "boolean" },
+        "passScorePercent": { "type": "integer" },
+        "isPublished": { "type": "boolean" }
+      },
+      "required": ["cohortId", "moduleId", "titleEn", "titleAr", "examMode", "durationMinutes", "questionIds", "randomizeQuestions", "passScorePercent", "isPublished"]
+    },
+    "StudentAttempt": {
+      "title": "StudentAttempt",
+      "description": "Student exam attempt and per-topic scoring summary.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "examId": { "type": "string", "maxLength": 64 },
+        "examTitleEn": { "type": "string", "maxLength": 140 },
+        "examTitleAr": { "type": "string", "maxLength": 140 },
+        "moduleId": { "type": "string", "maxLength": 64 },
+        "mode": { "type": "string", "enum": ["practice", "mock", "timed", "review_incorrect"] },
+        "status": { "type": "string", "enum": ["in_progress", "submitted"] },
+        "answers": { "type": "object" },
+        "correctCount": { "type": "integer" },
+        "totalCount": { "type": "integer" },
+        "incorrectQuestionIds": { "type": "array" },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "submittedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "examId", "moduleId", "mode", "status", "correctCount", "totalCount", "startedAt"]
+    },
+    "Subscription": {
+      "title": "Subscription",
+      "description": "Independent commercial subscription record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userEmail": { "type": "string", "maxLength": 160 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "productId": { "type": "string", "maxLength": 64 },
+        "productCode": { "type": "string", "enum": ["academic_planner", "question_bank", "academic_bundle"] },
+        "priceEgp": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "active", "expired", "suspended", "refunded", "cancelled"] },
+        "paymentStatus": { "type": "string", "enum": ["pending_verification", "paid", "rejected", "refunded"] },
+        "transactionRef": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "activatedAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userEmail", "productId", "productCode", "priceEgp", "status", "paymentStatus", "transactionRef", "createdAt"]
+    },
+    "Entitlement": {
+      "title": "Entitlement",
+      "description": "Server-enforced feature unlock document ({userId}_{featureKey}).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subscriptionId": { "type": "string", "maxLength": 64 },
+        "featureKey": { "type": "string", "enum": ["planner", "question_bank"] },
+        "status": { "type": "string", "enum": ["active", "revoked", "expired"] },
+        "validFrom": { "type": "string", "format": "date-time" },
+        "validUntil": { "type": "string", "format": "date-time" },
+        "grantedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["userId", "subscriptionId", "featureKey", "status", "validFrom", "validUntil", "grantedBy"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Manual receipt or gateway payment verification record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userEmail": { "type": "string", "maxLength": 160 },
+        "subscriptionId": { "type": "string", "maxLength": 64 },
+        "provider": { "type": "string", "enum": ["manual_vodafone_cash", "manual_instapay", "bank_transfer", "paymob_gateway"] },
+        "amountEgp": { "type": "number" },
+        "externalRef": { "type": "string", "maxLength": 100 },
+        "receiptNote": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["pending", "verified", "rejected", "refunded"] },
+        "verifiedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "verifiedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userEmail", "subscriptionId", "provider", "amountEgp", "externalRef", "status", "createdAt"]
+    },
+    "PaymentEvent": {
+      "title": "PaymentEvent",
+      "description": "Immutable idempotent payment processing ledger entry.",
+      "type": "object",
+      "properties": {
+        "paymentId": { "type": "string", "maxLength": 64 },
+        "subscriptionId": { "type": "string", "maxLength": 64 },
+        "externalEventId": { "type": "string", "maxLength": 120 },
+        "eventType": { "type": "string", "enum": ["payment_verified", "payment_rejected", "subscription_refunded", "subscription_suspended"] },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["paymentId", "subscriptionId", "externalEventId", "eventType", "actorUid", "createdAt"]
+    },
+    "RegisteredDevice": {
+      "title": "RegisteredDevice",
+      "description": "Registered student device metadata.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "deviceTokenHash": { "type": "string", "maxLength": 128 },
+        "deviceLabel": { "type": "string", "maxLength": 120 },
+        "deviceType": { "type": "string", "enum": ["desktop", "mobile", "tablet"] },
+        "osFamily": { "type": "string", "maxLength": 60 },
+        "browserFamily": { "type": "string", "maxLength": 60 },
+        "status": { "type": "string", "enum": ["authorized", "revoked", "pending_verification"] },
+        "firstAuthorizedAt": { "type": "string", "format": "date-time" },
+        "lastActivityAt": { "type": "string", "format": "date-time" },
+        "revokedReason": { "type": "string", "maxLength": 200 }
+      },
+      "required": ["userId", "deviceTokenHash", "deviceLabel", "deviceType", "osFamily", "browserFamily", "status", "firstAuthorizedAt", "lastActivityAt"]
+    },
+    "ActiveSession": {
+      "title": "ActiveSession",
+      "description": "Single active authorized device pointer per user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "activeDeviceId": { "type": "string", "maxLength": 128 },
+        "sessionShortId": { "type": "string", "maxLength": 32 },
+        "switchCountWindow": { "type": "integer" },
+        "lastSwitchAt": { "type": "string", "format": "date-time" },
+        "lastActivityAt": { "type": "string", "format": "date-time" },
+        "status": { "type": "string", "enum": ["active", "revoked"] }
+      },
+      "required": ["userId", "activeDeviceId", "sessionShortId", "switchCountWindow", "lastActivityAt", "status"]
+    },
+    "LoginEvent": {
+      "title": "LoginEvent",
+      "description": "Append-only risk-scored authentication telemetry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "userEmail": { "type": "string", "maxLength": 160 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "outcome": { "type": "string", "enum": ["success", "device_challenge", "blocked", "device_switched"] },
+        "riskScore": { "type": "integer" },
+        "riskLevel": { "type": "string", "enum": ["low", "medium", "high", "critical"] },
+        "reason": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userEmail", "deviceId", "outcome", "riskScore", "riskLevel", "reason", "createdAt"]
+    },
+    "SecurityEvent": {
+      "title": "SecurityEvent",
+      "description": "Account-sharing and scraping security incident.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "userEmail": { "type": "string", "maxLength": 160 },
+        "eventType": { "type": "string", "enum": ["concurrent_device_attempt", "rapid_device_switch", "qbank_scrape_anomaly", "device_reset_by_admin", "session_revoked_by_admin"] },
+        "severity": { "type": "string", "enum": ["low", "medium", "high", "critical"] },
+        "summary": { "type": "string", "maxLength": 300 },
+        "resolved": { "type": "boolean" },
+        "resolvedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "eventType", "severity", "summary", "resolved", "createdAt"]
+    },
+    "SecurityPolicy": {
+      "title": "SecurityPolicy",
+      "description": "Platform-wide configurable device replacement policy.",
+      "type": "object",
+      "properties": {
+        "maxActiveDevices": { "type": "integer" },
+        "maxSwitchesPerWindow": { "type": "integer" },
+        "cooldownWindowDays": { "type": "integer" },
+        "idleTimeoutMinutes": { "type": "integer" },
+        "absoluteLifetimeDays": { "type": "integer" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["maxActiveDevices", "maxSwitchesPerWindow", "cooldownWindowDays", "idleTimeoutMinutes", "absoluteLifetimeDays", "updatedBy", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable privileged administrator action trail.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "action": { "type": "string", "maxLength": 100 },
+        "targetCollection": { "type": "string", "maxLength": 80 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "note": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorEmail", "action", "targetCollection", "targetId", "note", "createdAt"]
+    },
+    "SeedMeta": {
+      "title": "SeedMeta",
+      "description": "One-time initial seeding sentinel flag.",
+      "type": "object",
+      "properties": {
+        "seeded": { "type": "boolean" },
+        "seededBy": { "type": "string", "maxLength": 128 },
+        "seededAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["seeded", "seededBy", "seededAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/User" }, "description": "User profiles (PII restricted to owner and staff)." },
+    "/userRoles/{userId}": { "schema": { "$ref": "#/entities/UserRole" }, "description": "RBAC role assignments controlled strictly by admins." },
+    "/faculties/{facultyId}": { "schema": { "$ref": "#/entities/Faculty" }, "description": "Faculty directory metadata." },
+    "/cohorts/{cohortId}": { "schema": { "$ref": "#/entities/Cohort" }, "description": "Academic cohorts under faculties." },
+    "/modules/{moduleId}": { "schema": { "$ref": "#/entities/Module" }, "description": "Curriculum modules." },
+    "/products/{productId}": { "schema": { "$ref": "#/entities/Product" }, "description": "Public storefront commercial products." },
+    "/academicPlans/{planId}": { "schema": { "$ref": "#/entities/AcademicPlan" }, "description": "Official study plans (requires planner entitlement)." },
+    "/planVersions/{versionId}": { "schema": { "$ref": "#/entities/PlanVersion" }, "description": "Immutable study plan version snapshots." },
+    "/planDays/{dayId}": { "schema": { "$ref": "#/entities/PlanDay" }, "description": "Daily schedules and exam dates." },
+    "/planTasks/{taskId}": { "schema": { "$ref": "#/entities/PlanTask" }, "description": "Tasks mapped via stableTaskKey." },
+    "/studentPlanProgress/{progressId}": { "schema": { "$ref": "#/entities/StudentPlanProgress" }, "description": "Private student task completion progress." },
+    "/questions/{questionId}": { "schema": { "$ref": "#/entities/Question" }, "description": "Protected Question Bank items (no answer key)." },
+    "/questionExplanations/{questionId}": { "schema": { "$ref": "#/entities/QuestionExplanation" }, "description": "Protected answer keys and explanations." },
+    "/exams/{examId}": { "schema": { "$ref": "#/entities/Exam" }, "description": "Exam simulation configurations." },
+    "/studentAttempts/{attemptId}": { "schema": { "$ref": "#/entities/StudentAttempt" }, "description": "Student exam attempts and results." },
+    "/subscriptions/{subscriptionId}": { "schema": { "$ref": "#/entities/Subscription" }, "description": "Independent commercial subscriptions." },
+    "/entitlements/{entitlementId}": { "schema": { "$ref": "#/entities/Entitlement" }, "description": "Feature entitlements ({userId}_planner, {userId}_question_bank)." },
+    "/payments/{paymentId}": { "schema": { "$ref": "#/entities/Payment" }, "description": "Manual and gateway payment records." },
+    "/paymentEvents/{eventId}": { "schema": { "$ref": "#/entities/PaymentEvent" }, "description": "Idempotent immutable payment event ledger." },
+    "/registeredDevices/{deviceId}": { "schema": { "$ref": "#/entities/RegisteredDevice" }, "description": "Student registered devices." },
+    "/activeSessions/{userId}": { "schema": { "$ref": "#/entities/ActiveSession" }, "description": "Single active authorized device pointer per user." },
+    "/loginEvents/{eventId}": { "schema": { "$ref": "#/entities/LoginEvent" }, "description": "Risk-scored authentication event log." },
+    "/securityEvents/{eventId}": { "schema": { "$ref": "#/entities/SecurityEvent" }, "description": "Account-sharing and scraping security alerts." },
+    "/securityPolicy/{policyId}": { "schema": { "$ref": "#/entities/SecurityPolicy" }, "description": "Configurable device replacement policy." },
+    "/auditLogs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Immutable privileged action trail." },
+    "/meta/{docId}": { "schema": { "$ref": "#/entities/SeedMeta" }, "description": "One-time seed sentinel flag." }
+  }
+}

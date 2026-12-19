@@ -1,0 +1,6 @@
+{
+  "name": "SinaiMed Academy",
+  "description": "Commercial academic platform for the Faculty of Medicine at Arish University featuring versioned Academic Planners, Question Bank exam simulations, independent subscription entitlements, and single-device account security.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
