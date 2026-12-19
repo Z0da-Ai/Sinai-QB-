@@ -15,8 +15,7 @@ export const signInWithGoogle = async () => {
     if (
       error?.code === 'auth/popup-blocked' ||
       error?.code === 'auth/cancelled-popup-request' ||
-      error?.code === 'auth/popup-closed-by-user' ||
-      error?.code === 'auth/unauthorized-domain'
+      error?.code === 'auth/popup-closed-by-user'
     ) {
       return await signInWithRedirect(auth, googleProvider);
     }

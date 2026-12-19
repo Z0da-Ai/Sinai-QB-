@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
+import { onAuthStateChanged, getRedirectResult, type User as FirebaseUser } from 'firebase/auth';
 import { Globe, Moon, Sun } from 'lucide-react';
 import { auth, logOut, signInWithGoogle, testConnection } from './lib/firebase.ts';
 import { getCopy } from './lib/i18n.ts';
@@ -174,7 +174,16 @@ export default function App() {
       setModules(cat.modules);
       setAvailablePlans(cat.plans);
     });
-  }, []);
+    void getRedirectResult(auth).catch((error: any) => {
+      if (error?.code === 'auth/unauthorized-domain') {
+        const domain = typeof window !== 'undefined' ? window.location.hostname : 'رابط موقعك';
+        const msg = locale === 'ar'
+          ? `⚠️ هذا النطاق (${domain}) غير مصرح به في Firebase Console!\n\nلحل المشكلة في دقيقة:\n1. افتح Firebase Console\n2. اذهب إلى Authentication -> Settings -> Authorized domains\n3. اضغط Add Domain وأضف: ${domain}`
+          : `⚠️ Domain (${domain}) is not authorized in Firebase Console!\n\nTo fix:\n1. Open Firebase Console\n2. Authentication -> Settings -> Authorized domains\n3. Click Add Domain and add: ${domain}`;
+        window.alert(msg);
+      }
+    });
+  }, [locale]);
 
   const refreshCommercial = useCallback(async (uid: string) => {
     const state = await fetchMyCommercialState(uid);
@@ -464,6 +473,14 @@ export default function App() {
       await signInWithGoogle();
     } catch (error: any) {
       console.error('Sign in failed:', error);
+      if (error?.code === 'auth/unauthorized-domain') {
+        const domain = typeof window !== 'undefined' ? window.location.hostname : 'رابط موقعك على Vercel';
+        const msg = locale === 'ar'
+          ? `⚠️ دومين الموقع (${domain}) غير مصرح به في Firebase Console!\n\nلحل المشكلة في دقيقة واحدة:\n1. افتح Firebase Console على مشروعك (gen-lang-client-0231262144)\n2. اذهب إلى Authentication ➡️ Settings ➡️ Authorized domains\n3. اضغط Add Domain واكتب: ${domain}\n\nوبعدها سيعمل تسجيل الدخول عبر Google فوراً وبشكل طبيعي!`
+          : `⚠️ Domain (${domain}) is not authorized in Firebase Console!\n\nTo fix:\n1. Open Firebase Console (gen-lang-client-0231262144)\n2. Go to Authentication ➡️ Settings ➡️ Authorized domains\n3. Click "Add domain" and enter: ${domain}`;
+        window.alert(msg);
+        return;
+      }
       const msg = locale === 'ar'
         ? 'تعذر تسجيل الدخول عبر Google. قد تكون النافذة المنبثقة محظورة من المتصفح، يرجى السماح بالنوافذ المنبثقة أو فتح التطبيق في نافذة جديدة.'
         : 'Google Sign-In failed. Popups might be blocked by your browser. Please allow popups or open in a new tab.';
