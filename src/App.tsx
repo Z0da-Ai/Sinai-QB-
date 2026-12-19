@@ -462,8 +462,12 @@ export default function App() {
   const handleSignIn = async () => {
     try {
       await signInWithGoogle();
-    } catch (error) {
+    } catch (error: any) {
       console.error('Sign in failed:', error);
+      const msg = locale === 'ar'
+        ? 'تعذر تسجيل الدخول عبر Google. قد تكون النافذة المنبثقة محظورة من المتصفح، يرجى السماح بالنوافذ المنبثقة أو فتح التطبيق في نافذة جديدة.'
+        : 'Google Sign-In failed. Popups might be blocked by your browser. Please allow popups or open in a new tab.';
+      window.alert(msg);
     }
   };
 
