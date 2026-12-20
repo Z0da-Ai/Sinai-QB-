@@ -6,11 +6,13 @@
  * Run with: npx tsx firestore.rules.test.ts
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   evaluateLoginRisk,
   computeEntitlementGrants,
   buildEntitlementId,
   canSwitchDevice,
+  isAccessWindowOpen,
 } from './src/lib/securityLogic.ts';
 
 // 1. Single active device — IP change alone NEVER triggers a block
@@ -90,4 +92,37 @@ import {
   );
 }
 
-console.log('ALL 6 SECURITY & ENTITLEMENT INVARIANT SUITES PASSED.');
+// 7. Expired access windows never count as active
+{
+  const now = Date.now();
+  assert.equal(isAccessWindowOpen({ seconds: Math.floor((now + 60_000) / 1000) }, now), true, 'Future expiry must stay open');
+  assert.equal(isAccessWindowOpen({ seconds: Math.floor((now - 60_000) / 1000) }, now), false, 'Past expiry must be closed');
+  assert.equal(isAccessWindowOpen(new Date(now - 1000), now), false, 'Past Date expiry must be closed');
+  assert.equal(isAccessWindowOpen(undefined, now), true, 'Missing expiry is treated as open (legacy records)');
+}
+
+// 8. Session transfer must require fresh re-auth + approval from the active device in rules
+{
+  const rules = readFileSync(new URL('./firestore.rules', import.meta.url), 'utf8');
+  assert.ok(rules.includes('function freshAuth('), 'Rules must define a fresh-auth helper');
+  assert.ok(rules.includes('deviceTransferRequests'), 'Rules must include device transfer requests');
+  assert.ok(rules.includes('freshAuth(600000)'), 'Session transfer must require fresh Google re-auth');
+  assert.ok(
+    rules.includes("data.status == 'approved'") && rules.includes('approvedTransferId'),
+    'Active session switch must require an approved transfer request'
+  );
+  const activeSessionRule = rules.slice(
+    rules.indexOf('match /activeSessions/'),
+    rules.indexOf('match /loginEvents/')
+  );
+  assert.ok(
+    activeSessionRule.includes("existing().status == 'revoked' && incoming().status == 'active'"),
+    'Revoked sessions can only be re-activated after an admin reset'
+  );
+  assert.ok(
+    !activeSessionRule.includes("incoming().diff(existing()).affectedKeys().hasOnly(['activeDeviceId', 'sessionShortId', 'switchCountWindow', 'lastSwitchAt', 'lastActivityAt', 'status'])"),
+    'Old unconditional device-switch rule must be removed'
+  );
+}
+
+console.log('ALL 8 SECURITY & ENTITLEMENT INVARIANT SUITES PASSED.');

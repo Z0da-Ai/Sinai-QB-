@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
-import { ShieldAlert, Smartphone, RefreshCw, LogOut } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ShieldAlert, Smartphone, RefreshCw, LogOut, CheckCircle2 } from 'lucide-react';
 import type { Locale } from '../types/domain.ts';
+import type { DeviceTransferInfo, DeviceTransferStatus } from '../services/platformService.ts';
 import { getCopy } from '../lib/i18n.ts';
 import {
   SUPPORT_HANDLE,
@@ -14,8 +15,9 @@ interface DeviceChallengeModalProps {
   status: 'challenge_required' | 'cooldown_blocked' | 'session_replaced';
   activeDeviceLabel?: string;
   remainingCooldownDays?: number;
-  verificationPreviewCode?: string;
-  onConfirmSwitch: () => Promise<void>;
+  onVerifyAndRequest: () => Promise<DeviceTransferInfo>;
+  onWatchTransfer: (requestId: string, onChange: (status: DeviceTransferStatus) => void) => () => void;
+  onCompleteSwitch: (requestId: string) => Promise<void>;
   onSignOut: () => void;
 }
 
@@ -24,39 +26,77 @@ export const DeviceChallengeModal: React.FC<DeviceChallengeModalProps> = ({
   status,
   activeDeviceLabel,
   remainingCooldownDays,
-  verificationPreviewCode,
-  onConfirmSwitch,
+  onVerifyAndRequest,
+  onWatchTransfer,
+  onCompleteSwitch,
   onSignOut,
 }) => {
   const t = getCopy(locale);
-  const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [transfer, setTransfer] = useState<DeviceTransferInfo | null>(null);
+  const [step, setStep] = useState<'idle' | 'waiting' | 'denied' | 'expired'>('idle');
+  const completingRef = useRef(false);
 
-  const handleVerify = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const startVerification = async () => {
     setError('');
-    if (verificationPreviewCode && code.trim() !== verificationPreviewCode) {
-      setError(
-        locale === 'ar'
-          ? 'رمز التحقق غير صحيح. يرجى التحقق والمحاولة مرة أخرى.'
-          : 'Verification code does not match. Please double-check and try again.',
-      );
-      return;
-    }
+    setTransfer(null);
+    setStep('idle');
     setSubmitting(true);
     try {
-      await onConfirmSwitch();
-    } catch {
-      setError(
-        locale === 'ar'
-          ? 'تعذر نقل الجلسة حاليًا. حاول مجددًا.'
-          : 'Unable to authorize this device right now. Please try again.',
-      );
+      const info = await onVerifyAndRequest();
+      setTransfer(info);
+      setStep('waiting');
+    } catch (err) {
+      const code = err instanceof Error ? err.message : '';
+      if (code === 'NO_ACTIVE_OTHER_DEVICE') {
+        setError(t.switchNoOtherDevice);
+      } else if (code.includes('Replacement limit reached') || code.includes('Support Staff approval')) {
+        setError(t.switchCooldownBlocked);
+      } else if (
+        code === 'auth/popup-closed-by-user' ||
+        code === 'auth/cancelled-popup-request' ||
+        code === 'auth/user-cancelled'
+      ) {
+        setError(t.switchCancelled);
+      } else {
+        setError(t.switchVerifyBlocked);
+      }
     } finally {
       setSubmitting(false);
     }
   };
+
+  useEffect(() => {
+    if (step !== 'waiting' || !transfer) return;
+    completingRef.current = false;
+    const unsub = onWatchTransfer(transfer.id, (nextStatus) => {
+      if (nextStatus === 'approved') {
+        if (completingRef.current) return;
+        completingRef.current = true;
+        setSubmitting(true);
+        void onCompleteSwitch(transfer.id)
+          .catch((err) => {
+            const code = err instanceof Error ? err.message : '';
+            setError(code.includes('Replacement limit reached') ? t.switchCooldownBlocked : t.switchExpired);
+            setStep('expired');
+          })
+          .finally(() => setSubmitting(false));
+      } else if (nextStatus === 'denied') {
+        setStep('denied');
+      } else if (nextStatus === 'expired' || nextStatus === 'cancelled') {
+        setStep('expired');
+      }
+    });
+    const timer = window.setTimeout(
+      () => setStep((prev) => (prev === 'waiting' ? 'expired' : prev)),
+      Math.max(0, transfer.expiresAtMs - Date.now()) + 1000,
+    );
+    return () => {
+      unsub();
+      window.clearTimeout(timer);
+    };
+  }, [step, transfer, onWatchTransfer, onCompleteSwitch, t]);
 
   const isSupportOnlyLock = status === 'cooldown_blocked' && (!remainingCooldownDays || remainingCooldownDays <= 0);
   const isReplaced = status === 'session_replaced';
@@ -81,7 +121,9 @@ export const DeviceChallengeModal: React.FC<DeviceChallengeModalProps> = ({
                   ? locale === 'ar'
                     ? 'تم الوصول لحد تغيير الجهاز'
                     : 'Device Replacement Cooldown Active'
-                  : t.switchTitle}
+                  : step === 'waiting'
+                    ? t.switchWaitingTitle
+                    : t.switchTitle}
           </h2>
         </div>
 
@@ -168,35 +210,71 @@ export const DeviceChallengeModal: React.FC<DeviceChallengeModalProps> = ({
               {t.signOut}
             </button>
           </div>
+        ) : step === 'waiting' && transfer ? (
+          <div className="mt-5 space-y-4">
+            <div className="flex items-start gap-3 rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/30 p-4">
+              <RefreshCw className={`h-5 w-5 shrink-0 text-[#c2841a] dark:text-[#e2ac49] mt-0.5 ${submitting ? 'animate-spin' : ''}`} />
+              <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                {submitting ? (locale === 'ar' ? 'جاري نقل الجلسة...' : 'Moving the session...') : t.switchWaitingDesc}
+              </p>
+            </div>
+            {error && <p className="text-xs text-rose-600 dark:text-rose-400">{error}</p>}
+            <div className="flex items-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={onSignOut}
+                disabled={submitting}
+                className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-slate-300 dark:border-slate-700 px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors"
+              >
+                <LogOut className="h-4 w-4" />
+                {t.signOut}
+              </button>
+            </div>
+          </div>
+        ) : step === 'denied' || step === 'expired' ? (
+          <div className="mt-5 space-y-4">
+            <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+              {step === 'denied' ? t.switchDenied : t.switchExpired}
+            </p>
+            {error && <p className="text-xs text-rose-600 dark:text-rose-400">{error}</p>}
+            <div className="flex items-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => void startVerification()}
+                disabled={submitting}
+                className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#0b2545] dark:bg-[#c88a1e] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#081c36] dark:hover:bg-[#b07716] disabled:opacity-50 transition-colors"
+              >
+                <RefreshCw className={`h-4 w-4 ${submitting ? 'animate-spin' : ''}`} />
+                {t.switchRetry}
+              </button>
+              <button
+                type="button"
+                onClick={onSignOut}
+                className="rounded-lg border border-slate-300 dark:border-slate-700 px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+              >
+                {t.signOut}
+              </button>
+            </div>
+          </div>
         ) : (
-          <form onSubmit={handleVerify} className="mt-5 space-y-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void startVerification();
+            }}
+            className="mt-5 space-y-4"
+          >
             <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
               {t.switchDesc}
             </p>
 
-            {verificationPreviewCode && (
-              <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/40 px-4 py-3 text-xs text-slate-600 dark:text-slate-400 flex items-center justify-between">
-                <span>{locale === 'ar' ? 'رمز المعاينة المؤقت:' : 'Verification code (preview):'}</span>
-                <span className="font-mono text-sm font-semibold tracking-widest text-slate-900 dark:text-slate-100">
-                  {verificationPreviewCode}
-                </span>
-              </div>
-            )}
-
-            <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                {t.switchCodeLabel}
-              </label>
-              <input
-                type="text"
-                inputMode="numeric"
-                maxLength={6}
-                required
-                value={code}
-                onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
-                placeholder="000000"
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-center font-mono text-lg tracking-widest text-slate-900 dark:text-slate-100 focus:border-[#0b2545] dark:focus:border-[#c88a1e] focus:outline-none focus:ring-2 focus:ring-[#c88a1e]/25"
-              />
+            <div className="flex items-start gap-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3 text-xs text-slate-600 dark:text-slate-400">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 mt-0.5" />
+              <span>
+                {locale === 'ar'
+                  ? 'الخطوة 1: تأكيد الهوية عبر Google. الخطوة 2: الموافقة من الجهاز القديم.'
+                  : 'Step 1: verify identity with Google. Step 2: approve from the old device.'}
+              </span>
             </div>
 
             {error && <p className="text-xs text-rose-600 dark:text-rose-400">{error}</p>}
@@ -204,7 +282,7 @@ export const DeviceChallengeModal: React.FC<DeviceChallengeModalProps> = ({
             <div className="flex items-center gap-3 pt-2">
               <button
                 type="submit"
-                disabled={submitting || code.length < 6}
+                disabled={submitting}
                 className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#0b2545] dark:bg-[#c88a1e] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#081c36] dark:hover:bg-[#b07716] disabled:opacity-50 transition-colors"
               >
                 <RefreshCw className={`h-4 w-4 ${submitting ? 'animate-spin' : ''}`} />
