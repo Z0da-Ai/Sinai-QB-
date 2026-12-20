@@ -1,5 +1,5 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, signOut } from 'firebase/auth';
+import { getAuth, GoogleAuthProvider, reauthenticateWithPopup, signInWithPopup, signInWithRedirect, signOut } from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
@@ -14,8 +14,7 @@ export const signInWithGoogle = async () => {
   } catch (error: any) {
     if (
       error?.code === 'auth/popup-blocked' ||
-      error?.code === 'auth/cancelled-popup-request' ||
-      error?.code === 'auth/popup-closed-by-user'
+      error?.code === 'auth/operation-not-supported-in-this-environment'
     ) {
       return await signInWithRedirect(auth, googleProvider);
     }
@@ -23,6 +22,30 @@ export const signInWithGoogle = async () => {
   }
 };
 export const logOut = () => signOut(auth);
+
+/**
+ * Fresh Google re-authentication. Firebase stamps a new auth_time in the ID token,
+ * which Firestore rules check before allowing a device session transfer.
+ */
+export const reauthenticateWithGoogle = async () => {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('NOT_SIGNED_IN');
+  }
+  try {
+    const result = await reauthenticateWithPopup(user, googleProvider);
+    await result.user.getIdToken(true);
+    return result.user;
+  } catch (error: any) {
+    if (
+      error?.code === 'auth/popup-blocked' ||
+      error?.code === 'auth/operation-not-supported-in-this-environment'
+    ) {
+      await signInWithRedirect(auth, googleProvider);
+    }
+    throw error;
+  }
+};
 
 export const BOOTSTRAP_SUPER_ADMIN_EMAIL = 'zodamoda2007@gmail.com';
 
@@ -76,6 +99,23 @@ export function handleFirestoreError(
   };
   console.error('Firestore Error:', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
+}
+
+/**
+ * Turns an error thrown by handleFirestoreError (a JSON string with the Firestore
+ * message inside) into a readable reason for the UI.
+ */
+export function getReadableFirestoreError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error);
+  try {
+    const parsed = JSON.parse(raw) as { error?: unknown };
+    if (parsed && typeof parsed.error === 'string' && parsed.error.trim()) {
+      return parsed.error.trim();
+    }
+  } catch {
+    // Not a wrapped Firestore error.
+  }
+  return raw;
 }
 
 let connectionTested = false;
