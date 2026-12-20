@@ -317,6 +317,22 @@ export interface ActiveSession {
   lastSwitchAt?: unknown;
   lastActivityAt?: unknown;
   status: 'active' | 'revoked';
+  approvedTransferId?: string;
+}
+
+export interface DeviceTransferRequest {
+  id: string;
+  userId: string;
+  userEmail: string;
+  requesterDeviceId: string;
+  requesterLabel: string;
+  activeDeviceId: string;
+  activeDeviceLabel: string;
+  status: 'pending' | 'approved' | 'denied' | 'cancelled' | 'completed';
+  createdAt?: unknown;
+  expiresAt?: unknown;
+  approvedByDeviceId?: string;
+  approvedAt?: unknown;
 }
 
 export interface LoginEvent {
