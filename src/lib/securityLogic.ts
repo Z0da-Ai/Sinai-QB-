@@ -228,6 +228,35 @@ export function getOrCreateLocalDeviceToken(): string {
   return created;
 }
 
+/**
+ * Reads an expiry value from a Firestore Timestamp, Date, epoch ms, or {seconds}.
+ * Returns null when no expiry value is present.
+ */
+export function readExpiryMillis(value: unknown): number | null {
+  if (!value) return null;
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'object') {
+    const candidate = value as { toMillis?: unknown; seconds?: unknown };
+    if (typeof candidate.toMillis === 'function') {
+      return (candidate.toMillis as () => number)();
+    }
+    if (typeof candidate.seconds === 'number') {
+      return candidate.seconds * 1000;
+    }
+  }
+  return null;
+}
+
+/**
+ * True when an access window has no known expiry or still has time left.
+ * Expired subscriptions and entitlements must never unlock content in the UI.
+ */
+export function isAccessWindowOpen(expiresAt: unknown, nowMs: number = Date.now()): boolean {
+  const expiryMs = readExpiryMillis(expiresAt);
+  return expiryMs === null || expiryMs > nowMs;
+}
+
 export function formatEgp(amount: number, locale: 'en' | 'ar'): string {
   return locale === 'ar'
     ? `${amount.toLocaleString('en-US')} ج.م`
