@@ -102,11 +102,15 @@ export interface RichQBankQuestion {
   ans?: string;
   sec: string;
   src?: string;
+  img?: string;
+  ospe?: boolean;
 }
 
 export interface OfficialQBankModuleMeta {
   id: string;
-  code: 'RES' | 'BLL' | 'CVS';
+  code: 'RES' | 'BLL' | 'CVS' | 'BBS1' | 'BBS2' | 'PEC' | 'IC' | 'COMP' | 'PROJ';
+  year: 1 | 2;
+  kind?: 'module' | 'subject';
   nameAr: string;
   nameEn: string;
   shortDescAr: string;
@@ -119,6 +123,7 @@ export interface OfficialQBankModuleMeta {
   totalCount: number;
   mcqCount: number;
   meqCount: number;
+  ospeCount?: number;
   previewSections: string[];
 }
 

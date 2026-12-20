@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -14,6 +14,7 @@ import {
 import type {
   EntitlementDoc,
   Locale,
+  OfficialQBankModuleMeta,
   PaymentProvider,
   Product,
   SubscriptionDoc,
@@ -21,6 +22,7 @@ import type {
 import { getCopy } from '../lib/i18n.ts';
 import { formatEgp } from '../lib/securityLogic.ts';
 import { getReadableFirestoreError } from '../lib/firebase.ts';
+import { OFFICIAL_QBANK_MODULES } from '../lib/qbankCatalog.ts';
 import { getProductModuleIds, getProductPlanId } from '../services/platformService.ts';
 import {
   PAYMENT_ACCOUNT_NUMBER,
@@ -31,6 +33,8 @@ import {
 
 const HERO_IMG = '/src/assets/images/hero_sinai_qb_campus_1797688421124.jpg';
 const FOCUS_IMG = '/src/assets/images/sinai_qb_exam_focus_1797688419603.jpg';
+
+type TrackFilter = 'all' | 'med_y1' | 'med_y2' | 'prep3';
 
 interface LandingStorefrontProps {
   locale: Locale;
@@ -52,6 +56,7 @@ interface LandingStorefrontProps {
   }) => Promise<void>;
   onNavigate: (view: 'planner' | 'qbank' | 'account') => void;
   onOpenPlan?: (planId: string) => void;
+  onOpenQBankYear?: (year: 1 | 2) => void;
 }
 
 export const LandingStorefront: React.FC<LandingStorefrontProps> = ({
@@ -69,6 +74,7 @@ export const LandingStorefront: React.FC<LandingStorefrontProps> = ({
   onSubmitOrder,
   onNavigate,
   onOpenPlan,
+  onOpenQBankYear,
 }) => {
   const t = getCopy(locale);
   const isAr = locale === 'ar';
@@ -88,9 +94,29 @@ export const LandingStorefront: React.FC<LandingStorefrontProps> = ({
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [focusImgFailed, setFocusImgFailed] = useState(false);
 
-  // Interactive track directory & catalog filter state
-  const [activeTrackIdx, setActiveTrackIdx] = useState(0);
-  const [catalogFilter, setCatalogFilter] = useState<'all' | 'med_y2' | 'prep3'>('all');
+  // Catalog filter state (persisted so users return directly to their track)
+  const [catalogFilter, setCatalogFilter] = useState<TrackFilter>(() => {
+    if (typeof window === 'undefined') return 'all';
+    const saved = window.localStorage.getItem('sinai_qb_store_track');
+    if (saved === 'med_y1' || saved === 'med_y2' || saved === 'prep3' || saved === 'all') {
+      return saved;
+    }
+    return 'all';
+  });
+
+  const selectTrack = (track: TrackFilter, scrollToCatalog = false) => {
+    setCatalogFilter(track);
+    try {
+      window.localStorage.setItem('sinai_qb_store_track', track);
+    } catch {
+      // ignore storage errors
+    }
+    if (scrollToCatalog) {
+      window.setTimeout(() => {
+        document.getElementById('catalog')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 40);
+    }
+  };
 
   // FAQ accordion state
   const [openFaq, setOpenFaq] = useState<number | null>(0);
@@ -143,6 +169,34 @@ export const LandingStorefront: React.FC<LandingStorefrontProps> = ({
   const isProductPending = (p: Product) =>
     subscriptions.some((s) => s.productId === p.id && s.status === 'pending');
 
+  const openCheckout = (product: Product) => {
+    if (!isAuthenticated) {
+      onSignIn();
+      return;
+    }
+    setOrderError('');
+    setSelectedProduct(product);
+  };
+
+  const handleOpenProduct = (product: Product) => {
+    const planId = getProductPlanId(product);
+    const modIds = getProductModuleIds(product);
+    if (modIds.length > 0) {
+      const targetYear = product.id.includes('_y1_') ? 1 : 2;
+      if (onOpenQBankYear) {
+        onOpenQBankYear(targetYear);
+      } else {
+        onNavigate('qbank');
+      }
+      return;
+    }
+    if (planId && onOpenPlan) {
+      onOpenPlan(planId);
+      return;
+    }
+    onNavigate(product.grantsQBank ? 'qbank' : 'planner');
+  };
+
   const handleCheckoutSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedProduct) return;
@@ -193,255 +247,347 @@ export const LandingStorefront: React.FC<LandingStorefrontProps> = ({
     }
   };
 
-  const activeProducts = products.filter((p) => p.isActive);
-  const filteredProducts = activeProducts.filter((p) => {
-    if (catalogFilter === 'all') return true;
-    const isPrep3 = p.id.includes('prep3') || getProductPlanId(p)?.includes('prep3');
-    return catalogFilter === 'prep3' ? Boolean(isPrep3) : !isPrep3;
-  });
+  // Real counts from OFFICIAL_QBANK_MODULES
+  const moduleMetaByProductId = useMemo(() => {
+    const map: Record<string, OfficialQBankModuleMeta> = {};
+    for (const m of OFFICIAL_QBANK_MODULES) {
+      if (m.standaloneProductId) map[m.standaloneProductId] = m;
+    }
+    return map;
+  }, []);
 
-  const getProductBadge = (p: Product) => {
-    if (p.id === 'prod_bundle_y2_s1_finals') {
-      return isAr ? 'الباقة الشاملة · كل الموديولات + الخطة' : 'Full Finals Bundle · Best Value';
+  const y1Stats = useMemo(() => {
+    const list = OFFICIAL_QBANK_MODULES.filter((m) => m.year === 1);
+    return {
+      total: list.reduce((s, m) => s + m.totalCount, 0),
+      modules: list.filter((m) => m.kind !== 'subject').length,
+      subjects: list.filter((m) => m.kind === 'subject').length,
+    };
+  }, []);
+
+  const y2Stats = useMemo(() => {
+    const list = OFFICIAL_QBANK_MODULES.filter((m) => m.year === 2);
+    return {
+      total: list.reduce((s, m) => s + m.totalCount, 0),
+      modules: list.length,
+    };
+  }, []);
+
+  // Structured product buckets
+  const activeProducts = useMemo(() => products.filter((p) => p.isActive), [products]);
+
+  const y2Bundle = activeProducts.find((p) => p.id === 'prod_bundle_y2_s1_finals') ?? null;
+  const y2ModuleProducts = activeProducts.filter((p) =>
+    ['prod_qbank_res', 'prod_qbank_bll', 'prod_qbank_cvs'].includes(p.id),
+  );
+  const y2PlanProduct = activeProducts.find((p) => p.id === 'prod_plan_y2_s1') ?? null;
+  const y2ExtraProducts = activeProducts.filter(
+    (p) =>
+      !p.id.includes('_y1_') &&
+      !p.id.includes('prep3') &&
+      p.id !== 'prod_bundle_y2_s1_finals' &&
+      !['prod_qbank_res', 'prod_qbank_bll', 'prod_qbank_cvs', 'prod_plan_y2_s1'].includes(p.id),
+  );
+
+  const y1Bundle = activeProducts.find((p) => p.id === 'prod_bundle_y1_s1_all') ?? null;
+  const y1ModuleProducts = activeProducts.filter((p) =>
+    ['prod_qbank_y1_bbs1', 'prod_qbank_y1_bbs2', 'prod_qbank_y1_pec', 'prod_qbank_y1_ic'].includes(
+      p.id,
+    ),
+  );
+  const y1SubjectProducts = activeProducts.filter((p) =>
+    ['prod_qbank_y1_computer', 'prod_qbank_y1_project'].includes(p.id),
+  );
+
+  const prep3Products = activeProducts.filter((p) =>
+    Boolean(p.id.includes('prep3') || getProductPlanId(p)?.includes('prep3')),
+  );
+
+  const formatModuleMetaLine = (meta: OfficialQBankModuleMeta) => {
+    const parts: string[] = [];
+    parts.push(`${meta.mcqCount.toLocaleString('en-US')} MCQ`);
+    if (meta.meqCount > 0) parts.push(`${meta.meqCount.toLocaleString('en-US')} MEQ`);
+    if (meta.ospeCount && meta.ospeCount > 0) {
+      parts.push(
+        isAr
+          ? `${meta.ospeCount} شريحة OSPE/OSBE`
+          : `${meta.ospeCount} OSPE/OSBE`,
+      );
     }
-    if (p.id === 'prod_qbank_res') {
-      return isAr ? 'بنك أسئلة · موديول RES' : 'QBank · RES Module';
-    }
-    if (p.id === 'prod_qbank_bll') {
-      return isAr ? 'بنك أسئلة · موديول BLL' : 'QBank · BLL Module';
-    }
-    const planId = getProductPlanId(p);
-    if (planId === 'plan_y2_s1') {
-      return isAr ? 'خطة مذاكرة · طب العريش' : 'Study Plan · Arish Medicine';
-    }
-    if (planId === 'plan_prep3_t1') {
-      return isAr ? 'تالتة إعدادي · عام' : '3rd Prep · General';
-    }
-    if (planId === 'plan_prep3_lang_t1') {
-      return isAr ? 'تالتة إعدادي · لغات' : '3rd Prep · Languages';
-    }
-    return t.plannerTag;
+    return parts.join(' · ');
   };
 
-  const getProductHighlights = (p: Product) => {
-    if (p.id === 'prod_bundle_y2_s1_finals') {
-      return isAr
-        ? [
-            'بنك RES (861 سؤال) + بنك BLL (587 سؤال) مفتوحان فورًا (MCQ ومقالي MEQ)',
-            'بنك CVS يُفتح لك تلقائيًا فور إضافته بدون أي رسوم إضافية',
-            'شامل خطة الامتياز ولم المتراكم لطب العريش الفرقة الثانية (172 مهمة)',
-            'تكرار متباعد (SRS)، استرجاع نشط، شرح عربي، ووضع المراجعة',
-          ]
-        : [
-            'Instant access to RES (861 Q) + BLL (587 Q) MCQ & MEQ banks',
-            'CVS module unlocks automatically upon release at no extra cost',
-            'Includes the Arish Medicine Y2 Term 1 Excellence & Catch-Up Plan',
-            'Spaced Repetition (SRS), Active Recall, Arabic rationales & Study Mode',
-          ];
-    }
-    if (p.id === 'prod_qbank_res') {
-      return isAr
-        ? [
-            '861 سؤالًا حقيقيًا (815 MCQ + 46 مقالي MEQ) بالشرح العربي',
-            'مقسّم لكل المواد: أناتومي، ميكرو، بيو، باثولوجي، هستولوجي، طفيليات، وأجنة',
-            'تكرار متباعد (SRS) + فلتر ⭐ الأهم + استرجاع نشط + وضع المراجعة',
-          ]
-        : [
-            '861 real questions (815 MCQ + 46 MEQ) with Arabic explanations',
-            'Organized by subject: Anatomy, Micro, Biochem, Pathology, Histology & more',
-            'Spaced Repetition, ⭐ High-Yield filter, Active Recall & Study Mode',
-          ];
-    }
-    if (p.id === 'prod_qbank_bll') {
-      return isAr
-        ? [
-            '587 سؤالًا حقيقيًا (539 MCQ + 48 مقالي MEQ) بالشرح العربي',
-            'مقسّم لكل المواد: جينات، فارما، فسيولوجيا، بيو، الهيموجلوبين، وطفيليات',
-            'تكرار متباعد (SRS) + فلتر ⭐ الأهم + استرجاع نشط + وضع المراجعة',
-          ]
-        : [
-            '587 real questions (539 MCQ + 48 MEQ) with Arabic explanations',
-            'Organized by subject: Genetics, Pharma, Physiology, Biochem, Hemoglobin & more',
-            'Spaced Repetition, ⭐ High-Yield filter, Active Recall & Study Mode',
-          ];
-    }
-    const planId = getProductPlanId(p);
-    if (planId === 'plan_y2_s1') {
-      return isAr
-        ? [
-            '52 يوم مذاكرة ومراجعة منظمة (172 مهمة كاملة)',
-            'تشمل موديولات RES و BLL و CVS ومشروع البحث 1.2',
-            'حفظ تلقائي لنسبة الإنجاز والمهام المكتملة',
-          ]
-        : [
-            '52 structured study days (172 complete tasks)',
-            'Covers RES, BLL, CVS & Research 1.2 modules',
-            'Automatic progress tracking preserved across updates',
-          ];
-    }
-    if (planId === 'plan_prep3_t1') {
-      return isAr
-        ? [
-            'خطة إنقاذ 25 يومًا مقسمة على 140 مهمة يومية واضحة',
-            'تغطي جميع مواد الترم الأول مع مراجعة نهائية وحل نماذج',
-            'حفظ تلقائي لكل درس ومهمة يتم إنجازها',
-          ]
-        : [
-            '25-day rescue plan divided into 140 clear daily tasks',
-            'Covers all Term 1 subjects with structured reviews',
-            'Automatic saved progress for every completed task',
-          ];
-    }
-    if (planId === 'plan_prep3_lang_t1') {
-      return isAr
-        ? [
-            'خطة إنقاذ 25 يومًا (140 مهمة) مخصصة لمسار اللغات',
-            'تغطي Science و Math (Algebra & Geometry) و English وباقي المواد',
-            'حفظ تلقائي لنسبة الإنجاز ومتابعة يومية سهلة',
-          ]
-        : [
-            '25-day rescue plan (140 tasks) tailored for Languages',
-            'Covers Science, Math (Algebra & Geometry), English & core subjects',
-            'Automatic saved progress and clear daily tracking',
-          ];
-    }
-    return isAr
-      ? [
-          'خطة مذاكرة وإنقاذ يومية منظمة لكل المواد',
-          'باقة مستقلة خاصة بهذه الخطة فقط',
-          'حفظ تلقائي للتقدم ونسبة الإنجاز',
-        ]
-      : [
-          'Structured daily study and rescue checklist',
-          'Dedicated package exclusively for this study plan',
-          'Automatic progress tracking saved to your account',
-        ];
+  const renderBundleBanner = (
+    product: Product,
+    opts: {
+      eyebrow: string;
+      includes: string[];
+      tone: 'navy' | 'teal';
+    },
+  ) => {
+    const active = isProductActive(product);
+    const pending = isProductPending(product);
+    const savings =
+      product.compareAtEgp && product.compareAtEgp > product.priceEgp
+        ? product.compareAtEgp - product.priceEgp
+        : 0;
+    const bgClass =
+      opts.tone === 'navy'
+        ? 'bg-[#0b2545] border-[#0b2545]'
+        : 'bg-[#0f4c5c] border-[#0f4c5c]';
+
+    return (
+      <div
+        className={`rounded-2xl border ${bgClass} text-white p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-7`}
+      >
+        <div className="space-y-3 max-w-2xl">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+            <span className="font-bold text-[#f0c775]">{opts.eyebrow}</span>
+            <span aria-hidden="true" className="text-white/30">
+              ·
+            </span>
+            <span className="font-mono tabular-nums text-slate-200">
+              {product.durationDays} {t.daysAccess}
+            </span>
+            {savings > 0 && (
+              <>
+                <span aria-hidden="true" className="text-white/30">
+                  ·
+                </span>
+                <span className="font-mono font-bold text-emerald-300 tabular-nums">
+                  {t.saveLabel} {formatEgp(savings, locale)}
+                </span>
+              </>
+            )}
+          </div>
+
+          <h4 className="text-xl sm:text-2xl font-extrabold text-white leading-snug">
+            {isAr ? product.nameAr : product.nameEn}
+          </h4>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 pt-1 text-sm text-slate-100">
+            {opts.includes.map((line) => (
+              <div key={line} className="flex items-start gap-2">
+                <Check className="h-4 w-4 text-[#f0c775] shrink-0 mt-0.5" />
+                <span>{line}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row lg:flex-col items-start sm:items-center lg:items-end justify-between gap-4 lg:min-w-[210px] shrink-0 border-t lg:border-t-0 lg:border-s border-white/15 pt-5 lg:pt-0 lg:ps-7">
+          <div className="flex items-baseline gap-2.5">
+            <span className="font-mono text-4xl font-extrabold text-white tabular-nums tracking-tight">
+              {formatEgp(product.priceEgp, locale)}
+            </span>
+            {product.compareAtEgp && product.compareAtEgp > product.priceEgp && (
+              <span className="font-mono text-sm line-through text-slate-300 tabular-nums">
+                {formatEgp(product.compareAtEgp, locale)}
+              </span>
+            )}
+          </div>
+
+          {active ? (
+            <button
+              type="button"
+              onClick={() => handleOpenProduct(product)}
+              className="w-full sm:w-auto lg:w-full rounded-xl border border-emerald-400/50 bg-emerald-500/20 px-5 py-3 text-sm font-bold text-emerald-100 hover:bg-emerald-500/30 transition-colors whitespace-nowrap"
+            >
+              {isAr ? 'مفعّل — افتح المحتوى' : 'Active — Open Now'}
+            </button>
+          ) : pending ? (
+            <button
+              type="button"
+              onClick={() => onNavigate('account')}
+              className="w-full sm:w-auto lg:w-full rounded-xl border border-[#f0c775]/50 bg-[#c88a1e]/20 px-5 py-3 text-sm font-bold text-[#f8e1ad] whitespace-nowrap"
+            >
+              {t.pendingApproval}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => openCheckout(product)}
+              className="w-full sm:w-auto lg:w-full rounded-xl bg-[#c88a1e] hover:bg-[#b07716] px-6 py-3 text-sm font-bold text-white transition-colors whitespace-nowrap"
+            >
+              {isAr ? 'اشترك في الباقة الشاملة' : 'Get Full Bundle'}
+            </button>
+          )}
+        </div>
+      </div>
+    );
   };
 
-  const tracks = [
+  const renderActionBtn = (product: Product, compact = false) => {
+    const active = isProductActive(product);
+    const pending = isProductPending(product);
+    const modIds = getProductModuleIds(product);
+    const sizeCls = compact ? 'px-3.5 py-2 text-xs' : 'px-4 py-2.5 text-sm';
+
+    if (active) {
+      return (
+        <button
+          type="button"
+          onClick={() => handleOpenProduct(product)}
+          className={`rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950/50 font-bold transition-colors whitespace-nowrap shrink-0 ${sizeCls}`}
+        >
+          {modIds.length > 0
+            ? isAr
+              ? 'افتح البنك'
+              : 'Open Bank'
+            : isAr
+              ? 'افتح الخطة'
+              : 'Open Plan'}
+        </button>
+      );
+    }
+    if (pending) {
+      return (
+        <button
+          type="button"
+          onClick={() => onNavigate('account')}
+          className={`rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 font-bold whitespace-nowrap shrink-0 ${sizeCls}`}
+        >
+          {t.pendingApproval}
+        </button>
+      );
+    }
+    return (
+      <button
+        type="button"
+        onClick={() => openCheckout(product)}
+        className={`rounded-xl border border-[#0b2545] dark:border-slate-600 text-[#0b2545] dark:text-slate-100 hover:bg-[#0b2545] hover:text-white dark:hover:bg-slate-800 font-bold transition-colors whitespace-nowrap shrink-0 ${sizeCls}`}
+      >
+        {t.buyNow}
+      </button>
+    );
+  };
+
+  const renderCompactProductRow = (product: Product) => {
+    const meta = moduleMetaByProductId[product.id];
+    const planId = getProductPlanId(product);
+    const isPlan = !meta && Boolean(planId);
+
+    const summaryLine = meta
+      ? formatModuleMetaLine(meta)
+      : planId === 'plan_y2_s1'
+        ? isAr
+          ? '52 يوم مذاكرة · 172 مهمة · RES و BLL و CVS والبحث 1.2'
+          : '52 study days · 172 tasks · RES, BLL, CVS & Research 1.2'
+        : isAr
+          ? product.descriptionAr
+          : product.descriptionEn;
+
+    return (
+      <div
+        key={product.id}
+        className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 py-4 px-5 bg-white dark:bg-slate-900 hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
+      >
+        <div className="min-w-0 space-y-1">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+            {meta ? (
+              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-extrabold tracking-wider text-[#0b2545] dark:text-slate-200">
+                <span
+                  aria-hidden="true"
+                  className="h-2 w-2 rounded-full shrink-0"
+                  style={{ backgroundColor: meta.accentColor }}
+                />
+                {meta.code}
+              </span>
+            ) : isPlan ? (
+              <span className="text-[11px] font-bold text-[#c2841a] dark:text-[#e2ac49]">
+                {t.plannerTag}
+              </span>
+            ) : null}
+            <h5 className="text-sm sm:text-base font-bold text-[#0b2545] dark:text-white">
+              {isAr ? product.nameAr : product.nameEn}
+            </h5>
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+            {summaryLine}
+          </p>
+        </div>
+
+        <div className="flex items-center justify-between sm:justify-end gap-4 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 dark:border-slate-800">
+          <div className="text-end">
+            <span className="font-mono text-lg font-extrabold text-[#0b2545] dark:text-white tabular-nums">
+              {formatEgp(product.priceEgp, locale)}
+            </span>
+          </div>
+          {renderActionBtn(product, true)}
+        </div>
+      </div>
+    );
+  };
+
+  const quickTracks: Array<{
+    num: string;
+    filter: TrackFilter;
+    icon: React.ComponentType<{ className?: string }>;
+    title: string;
+    meta: string;
+  }> = [
     {
       num: '01',
-      planId: 'plan_y2_s1',
-      targetView: 'qbank' as const,
+      filter: 'med_y2',
       icon: GraduationCap,
-      title: isAr
-        ? 'طب العريش — الفرقة الثانية (بنوك أسئلة + خطة الامتياز)'
-        : 'Arish Medicine — Year 2 (QBank + Excellence Plan)',
-      tag: isAr ? '1,448 سؤال + خطة 52 يومًا' : '1,448 Q + 52-Day Plan',
-      desc: isAr
-        ? 'بنوك أسئلة تفاعلية لموديولات الترم الأول (RES بـ 861 سؤال + BLL بـ 587 سؤال + CVS قريبًا) بنظام MCQ ومقالي MEQ والتكرار المتباعد والاسترجاع النشط، إلى جانب خطة الامتياز ولم المتراكم.'
-        : 'Interactive Term 1 Question Banks (RES 861 Q + BLL 587 Q + CVS coming soon) featuring MCQ & MEQ, Arabic rationales, Spaced Repetition & Active Recall — paired with the 52-day study plan.',
-      highlights: isAr
-        ? [
-            'كل موديول أو الخطة لوحدها بـ 50 ج.م · أو الباقة الشاملة لكل حاجة بـ 150 ج.م',
-            'أسئلة MCQ + مقالي MEQ مع شرح عربي واضح ونظام مراجعة يومي (SRS)',
-            'خطة الامتياز 52 يومًا (172 مهمة) لتنظيم RES و BLL و CVS والبحث 1.2',
-          ]
-        : [
-            '50 EGP per individual module or study plan · or 150 EGP All-Inclusive Finals Bundle',
-            'MCQ + MEQ with Arabic explanations, High-Yield priority & SM-2 Daily Review',
-            '52-day Excellence Plan (172 tasks) covering RES, BLL, CVS & Research 1.2',
-          ],
-      cta: isAr ? 'افتح بنك أسئلة طب العريش' : 'Open Arish Medicine QBank',
+      title: isAr ? 'طب العريش — سنة ثانية' : 'Arish Medicine — Year 2',
+      meta: isAr
+        ? `${y2Stats.total.toLocaleString('en-US')} سؤال · ${y2Stats.modules} موديولات + خطة`
+        : `${y2Stats.total.toLocaleString('en-US')} Q · ${y2Stats.modules} Modules + Plan`,
     },
     {
       num: '02',
-      planId: 'plan_prep3_t1',
-      targetView: 'planner' as const,
-      icon: School,
-      title: isAr ? 'تالتة إعدادي — عام (ترم أول)' : '3rd Prep — General (Term 1)',
-      tag: isAr ? '25 يومًا · 140 مهمة' : '25 Days · 140 Tasks',
-      desc: isAr
-        ? 'خطة المذاكرة والإنقاذ لطلاب الصف الثالث الإعدادي (عام) للترم الأول، تقسّم المنهج والمراجعة النهائية إلى مهام يومية قصيرة وواضحة تمنع التراكم.'
-        : 'A 25-day study and rescue plan for 3rd Preparatory (General track, Term 1), breaking every subject and revision sprint into clear daily tasks.',
-      highlights: isAr
-        ? [
-            '25 يومًا من المذاكرة والمراجعة (140 مهمة يومية)',
-            'تشمل العربي، الإنجليزي، الرياضيات، العلوم، الدراسات والتربية الدينية',
-            'متابعة نسبة الإنجاز وحفظ كل مهمة مكتملة تلقائيًا',
-          ]
-        : [
-            '25 days of guided study and revision (140 tasks)',
-            'Covers Arabic, English, Math, Science, Social Studies & Religion',
-            'Automatic progress tracking for every completed unit',
-          ],
-      cta: isAr ? 'استعرض خطة تالتة إعدادي عام' : 'View 3rd Prep General Plan',
+      filter: 'med_y1',
+      icon: GraduationCap,
+      title: isAr ? 'طب العريش — سنة أولى' : 'Arish Medicine — Year 1',
+      meta: isAr
+        ? `${y1Stats.total.toLocaleString('en-US')} سؤال · ${y1Stats.modules} موديولات + مادتين`
+        : `${y1Stats.total.toLocaleString('en-US')} Q · ${y1Stats.modules} Modules + 2 Subjects`,
     },
     {
       num: '03',
-      planId: 'plan_prep3_lang_t1',
-      targetView: 'planner' as const,
-      icon: BookOpen,
-      title: isAr ? 'تالتة إعدادي — لغات (ترم أول)' : '3rd Prep — Languages (Term 1)',
-      tag: isAr ? '25 يومًا · 140 مهمة' : '25 Days · 140 Tasks',
-      desc: isAr
-        ? 'خطة المذاكرة والإنقاذ المخصصة لطلاب الصف الثالث الإعدادي (مدارس اللغات) للترم الأول، مصممة لتغطية Science و Math (Algebra & Geometry) وباقي المواد بأسلوب عملي مريح.'
-        : 'A dedicated 25-day rescue plan for 3rd Preparatory Languages schools (Term 1), paced for Science, Math (Algebra & Geometry), English, and all core subjects.',
-      highlights: isAr
-        ? [
-            '25 يومًا من المذاكرة والمراجعة (140 مهمة مخصصة للغات)',
-            'تغطية كاملة لـ Science و Algebra & Geometry و English وباقي المواد',
-            'متابعة دقيقة لكل مهمة وحفظ تلقائي داخل حسابك',
-          ]
-        : [
-            '25-day Languages track sprint (140 structured tasks)',
-            'Full coverage of Science, Algebra & Geometry, English & core subjects',
-            'Accurate daily checklist with automatic cloud progress saving',
-          ],
-      cta: isAr ? 'استعرض خطة تالتة إعدادي لغات' : 'View 3rd Prep Languages Plan',
+      filter: 'prep3',
+      icon: School,
+      title: isAr ? 'تالتة إعدادي (عام ولغات)' : '3rd Prep (General & Lang)',
+      meta: isAr ? 'خطتين إنقاذ · 25 يومًا لكل خطة' : '2 Rescue Plans · 25 Days each',
     },
   ];
-
-  const activeTrack = tracks[activeTrackIdx] ?? tracks[0];
-  const ActiveTrackIcon = activeTrack.icon;
 
   const faqs = [
     {
       q: isAr
-        ? 'إيه الفرق بين الباقة الفردية (50 ج.م) والباقة الشاملة (150 ج.م)؟'
-        : 'What is the difference between Individual Packages (50 EGP) and the Full Finals Bundle (150 EGP)?',
+        ? 'إيه الفرق بين شراء موديول واحد والباقة الشاملة؟'
+        : 'What is the difference between a single module and the Complete Bundle?',
       a: isAr
-        ? 'الباقة الفردية (50 ج.م) تفتح لك موديول واحد لوحده (RES أو BLL) أو خطة المذاكرة لوحدها. أما الباقة الشاملة (150 ج.م بدل 200 ج.م) فتفتح لك كل موديولات الترم الأول الثلاثة (RES + BLL فورًا ومعاهم CVS تلقائيًا فور رفعه) بالإضافة لخطة الامتياز ولم المتراكم كاملة.'
-        : 'An individual package (50 EGP) unlocks one module (RES or BLL) or the study plan alone. The Full Finals Bundle (150 EGP instead of 200 EGP) unlocks all 3 Term 1 modules (RES + BLL immediately, plus CVS automatically on release) together with the complete Study Plan.',
+        ? 'تقدر تشترك في أي موديول أو خطة لوحدها بسعرها الفردي (50 ج.م للموديول أو 20 ج.م للمادة الفرعية). أما الباقة الشاملة لسنتك (150 ج.م) فبتفتح لك كل موديولات الترم مرة واحدة مع توفير كبير.'
+        : 'You can subscribe to any module or plan individually (50 EGP per module, 20 EGP per minor subject). The Complete Bundle for your year (150 EGP) unlocks everything for that term together at a discount.',
+    },
+    {
+      q: isAr ? 'هل أسئلة الـ OSPE والـ OSBE لسه بصورها؟' : 'Do OSPE & OSBE questions include their original images?',
+      a: isAr
+        ? 'نعم، كل الشرائح المصوّرة مدمجة داخل المنصة مع إمكانية التكبير أثناء الحل أو المراجعة: 80 شريحة في سنة أولى (BBS1 و BBS2 و PEC) و 18 شريحة في سنة ثانية (13 RES + 5 CVS).'
+        : 'Yes, all visual slides are built in with full zoom support during both quizzes and Study Mode: 80 slides in Year 1 (BBS1, BBS2, PEC) and 18 slides in Year 2 (13 RES + 5 CVS).',
     },
     {
       q: isAr ? 'إزاي بيتم الاشتراك وتفعيل الباقة؟' : 'How do subscriptions and activation work?',
       a: isAr
-        ? 'اختر الباقة المناسبة لك، حوّل قيمتها عبر فودافون كاش أو إنستاباي على رقم 01032036303، وأرسل رقم مرجع التحويل، أو تواصل معنا على @Sinai_QB (واتساب وتليجرام) ليتم التفعيل فور المراجعة.'
-        : 'Pick your package, transfer via Vodafone Cash or InstaPay to 01032036303, submit your transaction reference, or message @Sinai_QB on WhatsApp/Telegram for quick verification.',
-    },
-    {
-      q: isAr ? 'هل موديول CVS متاح ضمن الباقة الشاملة (150 ج.م)؟' : 'Is the CVS module included in the 150 EGP Full Bundle?',
-      a: isAr
-        ? 'نعم. حاليًا متاح فورًا 1,448 سؤالًا في RES و BLL، وبمجرد رفع أسئلة موديول CVS على المنصة سيُفتح تلقائيًا لكل مشتركي الباقة الشاملة (150 ج.م) بدون أي دفع إضافي.'
-        : 'Yes. 1,448 questions across RES and BLL are live right now, and as soon as CVS is uploaded it will automatically unlock for every 150 EGP Full Bundle subscriber.',
+        ? 'اختار الباقة المناسبة لك، حوّل عبر فودافون كاش أو إنستاباي على 01032036303، وأرسل رقم المرجع أو تواصل معنا على @Sinai_QB ليتم التفعيل فور المراجعة.'
+        : 'Select your package, transfer via Vodafone Cash or InstaPay to 01032036303, submit your reference number, or contact @Sinai_QB for quick verification.',
     },
   ];
 
-  const handleTrackCta = (planId: string, targetView: 'planner' | 'qbank') => {
-    if (targetView === 'qbank') {
-      onNavigate('qbank');
-      return;
-    }
-    if (onOpenPlan) {
-      onOpenPlan(planId);
-    } else {
-      onNavigate('planner');
-    }
-  };
-
   return (
-    <div className="w-full">
-      {/* 1. Full-Bleed Architectural Hero Band */}
+    <div className="w-full overflow-x-clip">
+      {/* 1. Hero + Immediate 3-Track Orientation */}
       <section className="relative overflow-hidden bg-white dark:bg-[#070d19] bg-architectural-grid border-b border-slate-200/80 dark:border-slate-800/80">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -top-32 end-0 h-[460px] w-[460px] rounded-full bg-[#c88a1e]/10 dark:bg-[#c88a1e]/8 blur-3xl"
+          className="pointer-events-none absolute -top-32 end-0 h-[440px] w-[440px] rounded-full bg-[#c88a1e]/10 dark:bg-[#c88a1e]/8 blur-3xl"
         />
-        <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-14 sm:py-20 lg:py-24">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-14 items-center">
-            {/* Hero Copy Column */}
-            <div className="lg:col-span-6 space-y-7">
+        <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-12 pb-12 sm:pt-16 sm:pb-16 lg:pt-20 lg:pb-16 space-y-12">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+            {/* Copy Column */}
+            <div className="lg:col-span-6 space-y-6">
               <div className="flex items-center gap-3">
                 <span className="h-0.5 w-8 bg-[#c2841a] shrink-0" />
                 <p className="text-xs sm:text-sm font-semibold text-[#c2841a] dark:text-[#e2ac49]">
@@ -449,17 +595,17 @@ export const LandingStorefront: React.FC<LandingStorefrontProps> = ({
                 </p>
               </div>
 
-              <h1 className="text-[clamp(2.25rem,4.6vw,3.75rem)] font-extrabold tracking-tight text-[#0b2545] dark:text-white leading-[1.15]">
+              <h1 className="text-[clamp(1.75rem,4.4vw,3.5rem)] font-extrabold tracking-tight text-[#0b2545] dark:text-white leading-[1.18]">
                 {isAr ? (
                   <>
-                    بنوك أسئلة تفاعلية
+                    منصة واحدة منظمة
                     <br />
-                    <span className="text-[#c2841a] dark:text-[#e2ac49]">وخطط مذاكرة يومية</span> لامتياز مضمون.
+                    <span className="text-[#c2841a] dark:text-[#e2ac49]">لبنوك الأسئلة</span> وخطط المذاكرة.
                   </>
                 ) : (
                   <>
-                    Interactive <span className="text-[#c2841a] dark:text-[#e2ac49]">Question Banks</span>{' '}
-                    &amp; daily study plans.
+                    One clear home for{' '}
+                    <span className="text-[#c2841a] dark:text-[#e2ac49]">Question Banks</span> &amp; study plans.
                   </>
                 )}
               </h1>
@@ -495,20 +641,11 @@ export const LandingStorefront: React.FC<LandingStorefrontProps> = ({
                   </button>
                 )}
               </div>
-
-              <div className="pt-6 border-t border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-500 dark:text-slate-400">
-                <span className="font-semibold text-[#0b2545] dark:text-slate-200">
-                  {isAr ? 'دفع سهل ومعتمد:' : 'Payments:'}
-                </span>
-                <span>Vodafone Cash</span>
-                <span aria-hidden="true">·</span>
-                <span>InstaPay</span>
-              </div>
             </div>
 
-            {/* Hero Visual Composition */}
-            <div className="lg:col-span-6 relative">
-              <div className="aspect-[4/3] w-full rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-[#0b2545] relative">
+            {/* Hero Visual */}
+            <div className="lg:col-span-6">
+              <div className="aspect-[16/10] lg:aspect-[4/3] w-full rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-[#0b2545] relative">
                 {!heroImgFailed ? (
                   <>
                     <img
@@ -524,19 +661,19 @@ export const LandingStorefront: React.FC<LandingStorefrontProps> = ({
                     />
                     <div
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-[#07192f]/90 via-[#07192f]/40 to-transparent"
+                      className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#07192f]/90 via-[#07192f]/40 to-transparent"
                     />
-                    <div className="absolute inset-x-0 bottom-0 p-5 sm:p-6 text-white">
-                      <p className="text-[11px] font-semibold text-[#f0c775]">
-                        {isAr
-                          ? 'طب العريش · تالتة إعدادي (عام ولغات)'
-                          : 'Arish Medicine · 3rd Prep (General & Languages)'}
-                      </p>
-                      <p className="mt-1 text-sm sm:text-base font-semibold">
-                        {isAr
-                          ? 'كل خطة بباقة مستقلة ومتابعة يومية هادئة لإنجازك'
-                          : 'Dedicated per-plan packages with calm daily progress tracking'}
-                      </p>
+                    <div className="absolute inset-x-0 bottom-0 p-5 sm:p-6 text-white flex flex-wrap items-end justify-between gap-2">
+                      <div>
+                        <p className="text-[11px] font-semibold text-[#f0c775]">
+                          {isAr ? 'متاح الآن بالكامل' : 'Available Right Now'}
+                        </p>
+                        <p className="mt-0.5 text-sm sm:text-base font-bold font-mono tabular-nums">
+                          {isAr
+                            ? '3,395 سؤالًا · 98 شريحة مصوّرة · 3 خطط مذاكرة'
+                            : '3,395 Questions · 98 Visual Slides · 3 Study Plans'}
+                        </p>
+                      </div>
                     </div>
                   </>
                 ) : (
@@ -546,6 +683,51 @@ export const LandingStorefront: React.FC<LandingStorefrontProps> = ({
                   </div>
                 )}
               </div>
+            </div>
+          </div>
+
+          {/* Direct 3-Track Jump Strip — Instant Orientation */}
+          <div className="space-y-3">
+            <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
+              {isAr ? 'ابدأ باختيار مسارك الدراسي:' : 'Start by choosing your track:'}
+            </p>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {quickTracks.map((tr) => {
+                const Icon = tr.icon;
+                const isSelected = catalogFilter === tr.filter;
+                return (
+                  <button
+                    key={tr.filter}
+                    type="button"
+                    onClick={() => selectTrack(tr.filter, true)}
+                    className={`group rounded-2xl border p-5 text-start transition-colors flex items-center justify-between gap-4 ${
+                      isSelected
+                        ? 'border-[#0b2545] dark:border-[#c88a1e] bg-[#0b2545]/4 dark:bg-[#c88a1e]/10'
+                        : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-[#0b2545]/40 dark:hover:border-slate-600'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0b2545]/6 dark:bg-white/6 text-[#0b2545] dark:text-[#e2ac49] shrink-0">
+                        <Icon className="h-5 w-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-[11px] font-bold text-[#c2841a] dark:text-[#e2ac49] tabular-nums">
+                            {tr.num}.
+                          </span>
+                          <p className="text-sm font-extrabold text-[#0b2545] dark:text-white truncate">
+                            {tr.title}
+                          </p>
+                        </div>
+                        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums truncate">
+                          {tr.meta}
+                        </p>
+                      </div>
+                    </div>
+                    <DirArrow className="h-4 w-4 text-slate-400 group-hover:text-[#0b2545] dark:group-hover:text-[#e2ac49] shrink-0 transition-colors" />
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -569,120 +751,17 @@ export const LandingStorefront: React.FC<LandingStorefrontProps> = ({
         </div>
       )}
 
-      {/* 2. Real Published Study Plans Overview (Warm Soft Canvas) */}
-      <section className="bg-[#f6f7f9] dark:bg-[#0b1324] border-b border-slate-200/80 dark:border-slate-800/80">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-16 sm:py-20 space-y-10">
-          <div className="max-w-2xl space-y-2.5">
-            <p className="text-xs font-bold tracking-wide text-[#c2841a] dark:text-[#e2ac49]">
-              {isAr ? 'الخطط المتوفرة حاليًا' : 'Currently Available Plans'}
-            </p>
-            <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0b2545] dark:text-white">
-              {isAr
-                ? 'خطط مذاكرة وإنقاذ جاهزة للتشغيل الفوري'
-                : 'Published study & rescue plans ready right now'}
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-            {/* Left Track Selector Rail */}
-            <div className="lg:col-span-5 divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-2xl bg-white dark:bg-slate-900 overflow-hidden">
-              {tracks.map((track, idx) => {
-                const selected = idx === activeTrackIdx;
-                return (
-                  <button
-                    key={track.planId}
-                    type="button"
-                    onClick={() => setActiveTrackIdx(idx)}
-                    className={`w-full px-5 py-5 text-start transition-colors flex items-center justify-between gap-4 ${
-                      selected
-                        ? 'bg-[#0b2545] text-white'
-                        : 'hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-900 dark:text-slate-100'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3.5 min-w-0">
-                      <span
-                        className={`font-mono tabular-nums text-xs font-semibold ${
-                          selected ? 'text-[#f0c775]' : 'text-[#c2841a]'
-                        }`}
-                      >
-                        {track.num}.
-                      </span>
-                      <div className="min-w-0">
-                        <p className="text-sm font-bold truncate">{track.title}</p>
-                        <p
-                          className={`text-xs truncate mt-0.5 ${
-                            selected ? 'text-slate-300' : 'text-slate-500 dark:text-slate-400'
-                          }`}
-                        >
-                          {track.tag}
-                        </p>
-                      </div>
-                    </div>
-                    <DirArrow
-                      className={`h-4 w-4 shrink-0 transition-transform ${
-                        selected ? 'text-[#f0c775]' : 'text-slate-400'
-                      }`}
-                    />
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Right Active Track Detail Card */}
-            <div className="lg:col-span-7 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-7 sm:p-9 flex flex-col justify-between gap-6">
-              <div className="space-y-4">
-                <div className="flex items-center justify-between gap-4">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#0b2545]/6 dark:bg-[#c88a1e]/15 text-[#0b2545] dark:text-[#e2ac49]">
-                    <ActiveTrackIcon className="h-5 w-5" />
-                  </div>
-                  <span className="font-mono text-xs font-medium text-slate-500 dark:text-slate-400">
-                    {activeTrack.tag}
-                  </span>
-                </div>
-                <h3 className="text-xl sm:text-2xl font-extrabold text-[#0b2545] dark:text-white">
-                  {activeTrack.title}
-                </h3>
-                <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
-                  {activeTrack.desc}
-                </p>
-                <div className="pt-2 space-y-2.5">
-                  {activeTrack.highlights.map((h) => (
-                    <div
-                      key={h}
-                      className="flex items-center gap-2.5 text-sm font-medium text-slate-800 dark:text-slate-200"
-                    >
-                      <Check className="h-4 w-4 text-[#c2841a] shrink-0" />
-                      <span>{h}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => handleTrackCta(activeTrack.planId, activeTrack.targetView)}
-                  className="inline-flex items-center gap-2 text-sm font-bold text-[#0b2545] dark:text-[#e2ac49] hover:opacity-80 transition-opacity"
-                >
-                  <span>{activeTrack.cta}</span>
-                  <DirArrow className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 3. Real Published Packages Catalog (Clean White) */}
+      {/* 2. Organized By-Track Catalog */}
       <section
         id="catalog"
-        className="bg-white dark:bg-[#070d19] border-b border-slate-200/80 dark:border-slate-800/80 scroll-mt-20"
+        className="bg-[#f6f7f9] dark:bg-[#0b1324] border-b border-slate-200/80 dark:border-slate-800/80 scroll-mt-20"
       >
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-16 sm:py-24 space-y-10">
-          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
-            <div className="max-w-2xl space-y-2.5">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-14 sm:py-20 space-y-10">
+          {/* Header + Clean Track Switcher */}
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 border-b border-slate-200 dark:border-slate-800 pb-6">
+            <div className="max-w-2xl space-y-2">
               <p className="text-xs font-bold tracking-wide text-[#c2841a] dark:text-[#e2ac49]">
-                {isAr ? 'الباقات المتوفرة حاليًا' : 'Available Packages'}
+                {isAr ? 'الباقات والأسعار' : 'Packages & Pricing'}
               </p>
               <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0b2545] dark:text-white">
                 {t.storeTitle}
@@ -692,20 +771,20 @@ export const LandingStorefront: React.FC<LandingStorefrontProps> = ({
               </p>
             </div>
 
-            {/* Crisp Category Filter Tabs */}
-            <div className="inline-flex items-center rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 p-1 self-start">
+            <div className="inline-flex flex-wrap items-center rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-1 self-start">
               {(
                 [
-                  ['all', isAr ? `الكل (${activeProducts.length})` : `All (${activeProducts.length})`],
-                  ['med_y2', isAr ? 'طب العريش · الفرقة الثانية' : 'Arish Medicine Y2'],
+                  ['all', isAr ? 'عرض الكل' : 'All Tracks'],
+                  ['med_y2', isAr ? 'طب · سنة ثانية' : 'Med Year 2'],
+                  ['med_y1', isAr ? 'طب · سنة أولى' : 'Med Year 1'],
                   ['prep3', isAr ? 'تالتة إعدادي' : '3rd Prep'],
-                ] as Array<['all' | 'med_y2' | 'prep3', string]>
+                ] as Array<[TrackFilter, string]>
               ).map(([tab, label]) => (
                 <button
                   key={tab}
                   type="button"
-                  onClick={() => setCatalogFilter(tab)}
-                  className={`rounded-lg px-3.5 py-2 text-xs font-bold transition-colors whitespace-nowrap ${
+                  onClick={() => selectTrack(tab, false)}
+                  className={`rounded-lg px-3.5 py-2 text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
                     catalogFilter === tab
                       ? 'bg-[#0b2545] dark:bg-[#c88a1e] text-white'
                       : 'text-slate-600 dark:text-slate-400 hover:text-[#0b2545] dark:hover:text-white'
@@ -717,196 +796,226 @@ export const LandingStorefront: React.FC<LandingStorefrontProps> = ({
             </div>
           </div>
 
-          {filteredProducts.length === 0 ? (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 p-8 text-center text-sm text-slate-500">
+          {activeProducts.length === 0 ? (
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center text-sm text-slate-500">
               {isAr
                 ? 'لا توجد باقات مفعلة حاليًا.'
                 : 'No active packages are published right now.'}
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 items-stretch">
-              {filteredProducts.map((product) => {
-                const planId = getProductPlanId(product);
-                const modIds = getProductModuleIds(product);
-                const isFeatured = product.id === 'prod_bundle_y2_s1_finals';
-                const isGoldHighlight = product.id === 'prod_qbank_y2_s1_all';
-                const active = isProductActive(product);
-                const pending = isProductPending(product);
-                const savings =
-                  product.compareAtEgp && product.compareAtEgp > product.priceEgp
-                    ? product.compareAtEgp - product.priceEgp
-                    : 0;
-                const highlights = getProductHighlights(product);
-
-                return (
-                  <div
-                    key={product.id}
-                    className={`flex flex-col justify-between rounded-2xl border p-7 transition-colors ${
-                      isFeatured
-                        ? 'border-[#0b2545] bg-[#0b2545] text-white'
-                        : isGoldHighlight
-                          ? 'border-2 border-[#c88a1e]/60 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100'
-                          : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100'
-                    }`}
-                  >
+            <div className="space-y-14">
+              {/* ── TRACK 01: Arish Medicine Year 2 ── */}
+              {(catalogFilter === 'all' || catalogFilter === 'med_y2') && (
+                <div className="space-y-5">
+                  <div className="flex flex-wrap items-end justify-between gap-4">
                     <div>
-                      <div
-                        className={`flex items-center justify-between gap-2 pb-4 border-b text-xs ${
-                          isFeatured
-                            ? 'border-white/15 text-[#f0c775]'
-                            : isGoldHighlight
-                              ? 'border-amber-200/70 dark:border-amber-900/50 text-[#c2841a] dark:text-[#e2ac49]'
-                              : 'border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400'
-                        }`}
-                      >
-                        <span className="font-bold">{getProductBadge(product)}</span>
-                        <span className="font-mono tabular-nums opacity-90">
-                          {product.durationDays} {t.daysAccess}
-                        </span>
-                      </div>
-
-                      <h3
-                        className={`mt-5 text-lg sm:text-xl font-extrabold leading-snug ${
-                          isFeatured ? 'text-white' : 'text-[#0b2545] dark:text-white'
-                        }`}
-                      >
-                        {isAr ? product.nameAr : product.nameEn}
-                      </h3>
-
-                      <div className="mt-4 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-                        <span
-                          className={`text-4xl font-bold font-mono tabular-nums tracking-tight ${
-                            isFeatured ? 'text-white' : 'text-[#0b2545] dark:text-white'
-                          }`}
-                        >
-                          {formatEgp(product.priceEgp, locale)}
-                        </span>
-                        {product.compareAtEgp && product.compareAtEgp > product.priceEgp && (
-                          <span
-                            className={`text-sm line-through font-mono tabular-nums ${
-                              isFeatured ? 'text-slate-300' : 'text-slate-400'
-                            }`}
-                          >
-                            {formatEgp(product.compareAtEgp, locale)}
-                          </span>
-                        )}
-                        {savings > 0 && (
-                          <span
-                            className={`text-xs font-bold font-mono tabular-nums ${
-                              isFeatured
-                                ? 'text-[#f0c775]'
-                                : 'text-emerald-700 dark:text-emerald-400'
-                            }`}
-                          >
-                            {t.saveLabel} {formatEgp(savings, locale)}
-                          </span>
-                        )}
-                      </div>
-
-                      <p
-                        className={`mt-4 text-sm leading-relaxed ${
-                          isFeatured ? 'text-slate-200' : 'text-slate-600 dark:text-slate-400'
-                        }`}
-                      >
-                        {isAr ? product.descriptionAr : product.descriptionEn}
+                      <p className="font-mono text-xs font-bold text-[#c2841a] dark:text-[#e2ac49] tabular-nums">
+                        {isAr ? '01 · طب العريش · الترم الأول' : '01 · Arish Medicine · Term 1'}
                       </p>
+                      <h3 className="text-xl sm:text-2xl font-extrabold text-[#0b2545] dark:text-white mt-0.5">
+                        {isAr
+                          ? 'الفرقة الثانية — 3 موديولات + خطة الامتياز'
+                          : 'Year 2 — 3 Modules + Excellence Plan'}
+                      </h3>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenQBankYear ? onOpenQBankYear(2) : onNavigate('qbank')
+                      }
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0b2545] dark:text-[#e2ac49] hover:underline underline-offset-4 whitespace-nowrap"
+                    >
+                      <span>{isAr ? 'تصفّح بنك سنة ثانية' : 'Open Year 2 QBank'}</span>
+                      <DirArrow className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
 
-                      <div
-                        className={`mt-6 pt-5 border-t space-y-2.5 text-sm ${
-                          isFeatured
-                            ? 'border-white/15 text-slate-100'
-                            : 'border-slate-100 dark:border-slate-800 text-slate-700 dark:text-slate-300'
-                        }`}
-                      >
-                        {highlights.map((item) => (
-                          <div key={item} className="flex items-start gap-2.5">
-                            <Check
-                              className={`h-4 w-4 shrink-0 mt-0.5 ${
-                                isFeatured ? 'text-[#f0c775]' : 'text-[#c2841a] dark:text-[#e2ac49]'
-                              }`}
-                            />
-                            <span>{item}</span>
-                          </div>
-                        ))}
+                  {y2Bundle &&
+                    renderBundleBanner(y2Bundle, {
+                      eyebrow: isAr ? 'الاختيار الأوفر · كل حاجة مع بعض' : 'Best Value · Everything Included',
+                      tone: 'navy',
+                      includes: isAr
+                        ? [
+                            'RES (975 سؤال + 13 OSPE + امتحان 2025/2026)',
+                            'BLL (662 سؤال منها 115 مقالي MEQ)',
+                            'CVS (267 سؤال + امتحان 80 سؤال + 5 OSPE)',
+                            'خطة الامتياز 52 يومًا (172 مهمة)',
+                          ]
+                        : [
+                            'RES (975 Q + 13 OSPE + 2025/2026 exam)',
+                            'BLL (662 Q incl. 115 MEQ)',
+                            'CVS (267 Q + 80-Q exam + 5 OSPE)',
+                            '52-day Excellence Plan (172 tasks)',
+                          ],
+                    })}
+
+                  <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden divide-y divide-slate-100 dark:divide-slate-800">
+                    <div className="px-5 py-3 bg-slate-50 dark:bg-slate-950/60 flex items-center justify-between text-xs font-bold text-slate-500 dark:text-slate-400">
+                      <span>
+                        {isAr ? 'أو اختار موديول / خطة لوحدها' : 'Or pick a single module / plan'}
+                      </span>
+                      <span className="font-mono tabular-nums">
+                        {isAr ? '1,904 سؤال إجمالي' : '1,904 total Q'}
+                      </span>
+                    </div>
+                    {[...y2ModuleProducts, ...(y2PlanProduct ? [y2PlanProduct] : []), ...y2ExtraProducts].map(
+                      renderCompactProductRow,
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* ── TRACK 02: Arish Medicine Year 1 ── */}
+              {(catalogFilter === 'all' || catalogFilter === 'med_y1') && (
+                <div className="space-y-5">
+                  <div className="flex flex-wrap items-end justify-between gap-4">
+                    <div>
+                      <p className="font-mono text-xs font-bold text-[#0f4c5c] dark:text-[#5eead4] tabular-nums">
+                        {isAr ? '02 · طب العريش · الترم الأول' : '02 · Arish Medicine · Term 1'}
+                      </p>
+                      <h3 className="text-xl sm:text-2xl font-extrabold text-[#0b2545] dark:text-white mt-0.5">
+                        {isAr
+                          ? 'الفرقة الأولى — 4 موديولات + مادتين فرعيتين'
+                          : 'Year 1 — 4 Modules + 2 Minor Subjects'}
+                      </h3>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenQBankYear ? onOpenQBankYear(1) : onNavigate('qbank')
+                      }
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0f4c5c] dark:text-[#5eead4] hover:underline underline-offset-4 whitespace-nowrap"
+                    >
+                      <span>{isAr ? 'تصفّح بنك سنة أولى' : 'Open Year 1 QBank'}</span>
+                      <DirArrow className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  {y1Bundle &&
+                    renderBundleBanner(y1Bundle, {
+                      eyebrow: isAr ? 'الاختيار الأوفر · سنة أولى بالكامل' : 'Best Value · Complete Year 1',
+                      tone: 'teal',
+                      includes: isAr
+                        ? [
+                            'BBS1 (662 سؤال · 26 شريحة مصوّرة)',
+                            'BBS2 (366 سؤال · 42 شريحة مصوّرة)',
+                            'PEC (354 سؤال · 12 شريحة) + IC (159 سؤال)',
+                            'مادة Computer (15) + مادة Project (15)',
+                          ]
+                        : [
+                            'BBS1 (662 Q · 26 visual slides)',
+                            'BBS2 (366 Q · 42 visual slides)',
+                            'PEC (354 Q · 12 slides) + IC (159 Q)',
+                            'Computer (15 Q) + Project (15 Q)',
+                          ],
+                    })}
+
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                    {/* 4 Core Modules */}
+                    <div className="lg:col-span-8 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden divide-y divide-slate-100 dark:divide-slate-800">
+                      <div className="px-5 py-3 bg-slate-50 dark:bg-slate-950/60 flex items-center justify-between text-xs font-bold text-slate-500 dark:text-slate-400">
+                        <span>{isAr ? 'الموديولات الأساسية (4)' : 'Core Modules (4)'}</span>
+                        <span className="font-mono tabular-nums">
+                          {isAr ? '50 ج.م للموديول' : '50 EGP each'}
+                        </span>
                       </div>
+                      {y1ModuleProducts.map(renderCompactProductRow)}
                     </div>
 
-                    <div className="mt-8">
-                      {active ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (modIds.length > 0) {
-                              onNavigate('qbank');
-                            } else if (planId && onOpenPlan) {
-                              onOpenPlan(planId);
-                            } else {
-                              onNavigate(product.grantsQBank ? 'qbank' : 'planner');
-                            }
-                          }}
-                          className={`w-full rounded-xl border px-4 py-3 text-sm font-bold transition-colors ${
-                            isFeatured
-                              ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30'
-                              : 'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950/50'
-                          }`}
-                        >
-                          {modIds.length > 0
-                            ? isAr
-                              ? 'مفعّل — افتح بنك الأسئلة'
-                              : 'Active — Open Question Bank'
-                            : isAr
-                              ? 'مفعّل — افتح الخطة الآن'
-                              : t.activeAccess}
-                        </button>
-                      ) : pending ? (
-                        <button
-                          type="button"
-                          onClick={() => onNavigate('account')}
-                          className={`w-full rounded-xl border px-4 py-3 text-sm font-bold ${
-                            isFeatured
-                              ? 'border-[#f0c775]/50 bg-[#c88a1e]/20 text-[#f8e1ad]'
-                              : 'border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300'
-                          }`}
-                        >
-                          {t.pendingApproval}
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (!isAuthenticated) {
-                              onSignIn();
-                              return;
-                            }
-                            setOrderError('');
-                            setSelectedProduct(product);
-                          }}
-                          className={`w-full rounded-xl px-4 py-3 text-sm font-bold transition-colors ${
-                            isFeatured
-                              ? 'bg-[#c88a1e] text-white hover:bg-[#b07716]'
-                              : isGoldHighlight
-                                ? 'bg-[#0b2545] dark:bg-[#c88a1e] text-white hover:bg-[#081c36] dark:hover:bg-[#b07716]'
-                                : 'border border-[#0b2545] dark:border-slate-600 text-[#0b2545] dark:text-slate-100 hover:bg-[#0b2545] hover:text-white dark:hover:bg-slate-800'
-                          }`}
-                        >
-                          {t.buyNow}
-                        </button>
-                      )}
+                    {/* 2 Minor Subjects */}
+                    <div className="lg:col-span-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden divide-y divide-slate-100 dark:divide-slate-800">
+                      <div className="px-5 py-3 bg-slate-50 dark:bg-slate-950/60 flex items-center justify-between text-xs font-bold text-slate-500 dark:text-slate-400">
+                        <span>{isAr ? 'المواد الفرعية (2)' : 'Minor Subjects (2)'}</span>
+                        <span className="font-mono tabular-nums">
+                          {isAr ? '20 ج.م للمادة' : '20 EGP each'}
+                        </span>
+                      </div>
+                      {y1SubjectProducts.map(renderCompactProductRow)}
                     </div>
                   </div>
-                );
-              })}
+                </div>
+              )}
+
+              {/* ── TRACK 03: 3rd Preparatory ── */}
+              {(catalogFilter === 'all' || catalogFilter === 'prep3') && prep3Products.length > 0 && (
+                <div className="space-y-5">
+                  <div>
+                    <p className="font-mono text-xs font-bold text-[#c2841a] dark:text-[#e2ac49] tabular-nums">
+                      {isAr ? '03 · الصف الثالث الإعدادي · الترم الأول' : '03 · 3rd Preparatory · Term 1'}
+                    </p>
+                    <h3 className="text-xl sm:text-2xl font-extrabold text-[#0b2545] dark:text-white mt-0.5">
+                      {isAr ? 'خطط المذاكرة والإنقاذ (عام ولغات)' : 'Study & Rescue Plans (General & Languages)'}
+                    </h3>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch">
+                    {prep3Products.map((product) => {
+                      const isLang = product.id.includes('lang');
+                      const planId = getProductPlanId(product) ?? '';
+                      return (
+                        <div
+                          key={product.id}
+                          className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 flex flex-col justify-between gap-6"
+                        >
+                          <div className="space-y-3">
+                            <div className="flex items-center justify-between gap-2 text-xs pb-3 border-b border-slate-100 dark:border-slate-800">
+                              <span className="font-bold text-[#c2841a] dark:text-[#e2ac49] inline-flex items-center gap-1.5">
+                                <BookOpen className="h-3.5 w-3.5" />
+                                {isLang
+                                  ? isAr
+                                    ? 'مسار اللغات'
+                                    : 'Languages Track'
+                                  : isAr
+                                    ? 'المسار العام'
+                                    : 'General Track'}
+                              </span>
+                              <span className="font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                                {isAr ? '25 يومًا · 140 مهمة' : '25 Days · 140 Tasks'}
+                              </span>
+                            </div>
+
+                            <h4 className="text-lg font-extrabold text-[#0b2545] dark:text-white">
+                              {isAr ? product.nameAr : product.nameEn}
+                            </h4>
+                            <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                              {isAr ? product.descriptionAr : product.descriptionEn}
+                            </p>
+                          </div>
+
+                          <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-4">
+                            <span className="font-mono text-2xl font-extrabold text-[#0b2545] dark:text-white tabular-nums">
+                              {formatEgp(product.priceEgp, locale)}
+                            </span>
+                            <div className="flex items-center gap-2">
+                              {planId && onOpenPlan && (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenPlan(planId)}
+                                  className="text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-[#0b2545] dark:hover:text-white px-2"
+                                >
+                                  {isAr ? 'معاينة' : 'Preview'}
+                                </button>
+                              )}
+                              {renderActionBtn(product)}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
       </section>
 
-      {/* 4. 3-Step Workflow + Editorial Portrait (Warm Soft Canvas) */}
-      <section className="bg-[#f6f7f9] dark:bg-[#0b1324] border-b border-slate-200/80 dark:border-slate-800/80">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-16 sm:py-24">
+      {/* 3. Simple 3-Step Workflow + Focus Portrait */}
+      <section className="bg-white dark:bg-[#070d19] border-b border-slate-200/80 dark:border-slate-800/80">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-16 sm:py-20">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-center">
             <div className="lg:col-span-7 space-y-6">
-              <div className="space-y-2.5">
+              <div className="space-y-2">
                 <p className="text-xs font-bold tracking-wide text-[#c2841a] dark:text-[#e2ac49]">
                   {isAr ? 'طريقة الشغل ببساطة' : 'Simple Workflow'}
                 </p>
@@ -922,24 +1031,26 @@ export const LandingStorefront: React.FC<LandingStorefrontProps> = ({
                 {[
                   {
                     num: '01',
-                    title: isAr ? 'اختار خطتك الدراسية المناسبة' : 'Pick your exact study plan',
+                    title: isAr
+                      ? 'اختار فرقتك ومحتواك (بنك أسئلة أو خطة)'
+                      : 'Pick your exact track (QBank or Study Plan)',
                     body: isAr
-                      ? 'كل خطة لها باقتها المستقلة بسعرها الواضح—تختار فقط الخطة التي تخص سنتك ومسارك الدراسي.'
-                      : 'Each study plan comes with its own standalone package and price—subscribe only to what you need.',
+                      ? 'سنة أولى طب، سنة ثانية طب، أو تالتة إعدادي — اشترك في الموديول اللي محتاجه فقط أو وفّر مع الباقة الشاملة.'
+                      : 'Year 1 Medicine, Year 2 Medicine, or 3rd Prep — pick only the single module you need or save with the full bundle.',
                   },
                   {
                     num: '02',
-                    title: isAr ? 'أكّد اشتراكك بسهولة' : 'Activate with quick manual verification',
+                    title: isAr ? 'حوّل وأرسل رقم المرجع' : 'Transfer & submit your reference',
                     body: isAr
-                      ? 'حوّل عبر فودافون كاش أو إنستاباي على رقم 01032036303 وأرسل رقم المرجع ليتم التفعيل.'
-                      : 'Transfer via Vodafone Cash or InstaPay to 01032036303 and submit your reference for activation.',
+                      ? 'حوّل عبر فودافون كاش أو إنستاباي على رقم 01032036303 وأرسل رقم العملية ليتم التفعيل فور المراجعة.'
+                      : 'Transfer via Vodafone Cash or InstaPay to 01032036303 and submit your reference number for quick activation.',
                   },
                   {
                     num: '03',
-                    title: isAr ? 'تابع مهامك اليومية ونسبة إنجازك' : 'Track daily tasks and progress',
+                    title: isAr ? 'حل وراجع بذكاء وتابع إنجازك' : 'Practice smart & track every milestone',
                     body: isAr
-                      ? 'علّم على كل مهمة تنجزها يوميًا ليُحفظ تقدمك تلقائيًا في حسابك على مدار الترم.'
-                      : 'Check off each daily task and watch your completion progress stay saved automatically.',
+                      ? 'بنك الأسئلة يرتّب لك مراجعة الأخطاء بالتكرار المتباعد (SRS)، والخطة تحفظ كل مهمة تنجزها يوميًا تلقائيًا.'
+                      : 'The Question Bank schedules missed items via SM-2 Spaced Repetition while the Study Plan saves every completed task.',
                   },
                 ].map((step) => (
                   <div key={step.num} className="py-5 grid grid-cols-12 gap-4 items-start">
@@ -959,7 +1070,7 @@ export const LandingStorefront: React.FC<LandingStorefrontProps> = ({
               </div>
             </div>
 
-            <div className="lg:col-span-5 aspect-[4/3] lg:aspect-auto lg:min-h-[380px] rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900">
+            <div className="lg:col-span-5 aspect-[4/3] lg:aspect-auto lg:min-h-[360px] rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900">
               {!focusImgFailed ? (
                 <img
                   src={FOCUS_IMG}
@@ -982,11 +1093,11 @@ export const LandingStorefront: React.FC<LandingStorefrontProps> = ({
         </div>
       </section>
 
-      {/* 5. Concise FAQ + Final Call-to-Action Band */}
-      <section className="bg-white dark:bg-[#070d19]">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-16 sm:py-24 space-y-16">
+      {/* 4. Concise FAQ + Final Call-to-Action Band */}
+      <section className="bg-[#f6f7f9] dark:bg-[#0b1324]">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-16 sm:py-20 space-y-14">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
-            <div className="lg:col-span-4 space-y-2.5">
+            <div className="lg:col-span-4 space-y-2">
               <p className="text-xs font-bold tracking-wide text-[#c2841a] dark:text-[#e2ac49]">
                 {isAr ? 'أسئلة شائعة' : 'FAQ'}
               </p>
@@ -1025,18 +1136,18 @@ export const LandingStorefront: React.FC<LandingStorefrontProps> = ({
             </div>
           </div>
 
-          {/* Quiet Closing Conversion Banner */}
-          <div className="rounded-2xl bg-[#0b2545] bg-navy-dots text-white px-7 py-10 sm:px-12 sm:py-14 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-8">
-            <div className="max-w-2xl space-y-2.5">
+          {/* Quiet Closing Banner */}
+          <div className="rounded-2xl bg-[#0b2545] bg-navy-dots text-white px-7 py-10 sm:px-12 sm:py-12 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-8">
+            <div className="max-w-2xl space-y-2">
               <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
                 {isAr
-                  ? 'جاهز تبدأ خطتك وتنظّم مذاكرتك من النهارده؟'
-                  : 'Ready to organize your study plan starting today?'}
+                  ? 'جاهز تبدأ مذاكرتك بنظام وهدوء من النهارده؟'
+                  : 'Ready to start studying with clarity today?'}
               </h2>
               <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
                 {isAr
-                  ? 'سجّل بحساب Google واختر الباقة الخاصة بخطتك الدراسية.'
-                  : 'Sign in with Google and choose the dedicated package for your study plan.'}
+                  ? 'اختار مسارك الدراسي من فوق وابدأ فورًا.'
+                  : 'Pick your track above and get started right away.'}
               </p>
             </div>
             <a
@@ -1200,6 +1311,12 @@ export const LandingStorefront: React.FC<LandingStorefrontProps> = ({
                   className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100"
                 />
               </div>
+
+              <p className="rounded-lg border border-amber-200/80 dark:border-amber-900/50 bg-amber-50/70 dark:bg-amber-950/25 px-3 py-2 text-[11px] leading-relaxed text-amber-900 dark:text-amber-200">
+                {isAr
+                  ? 'تنبيه مهم: افتح المنصة دايمًا من نفس المتصفح (Chrome أو Safari) وبرّا متصفح واتساب/تليجرام عشان حسابك يفضل مربوط بجهازك بدون أي تعطيل.'
+                  : 'Tip: Always open the platform in the same browser (Chrome or Safari), outside WhatsApp/Telegram in-app browsers, so your device stays recognized.'}
+              </p>
 
               {orderError && <p className="text-xs text-rose-600 dark:text-rose-400">{orderError}</p>}
 

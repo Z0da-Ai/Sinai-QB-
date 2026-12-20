@@ -184,6 +184,12 @@ export const AccountSecurityPanel: React.FC<AccountSecurityPanelProps> = ({
               );
             })}
           </div>
+
+          <p className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 px-3 py-2 text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
+            {isAr
+              ? 'ملحوظة: استخدم دايمًا نفس المتصفح (Chrome أو Safari) وبرّا متصفح واتساب أو تليجرام؛ لأن فتح الموقع من متصفح مختلف يُعتبر جهازًا جديدًا.'
+              : 'Note: Always use the same browser (Chrome or Safari) outside WhatsApp/Telegram in-app browsers, as each browser is treated as a separate device.'}
+          </p>
         </section>
       </div>
 

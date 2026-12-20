@@ -1,13 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, getRedirectResult, type User as FirebaseUser } from 'firebase/auth';
-import { Globe, Moon, Sun } from 'lucide-react';
+import { Bell, CheckCircle2, Globe, Moon, Sun, UserX, Volume2, VolumeX, X } from 'lucide-react';
 import { auth, logOut, reauthenticateWithGoogle, signInWithGoogle, testConnection } from './lib/firebase.ts';
 import { getCopy } from './lib/i18n.ts';
 import {
   adminApprovePayment,
+  adminApprovePaymentById,
+  adminApprovePendingAsComplimentary,
   adminAssignUserRole,
   adminCreateFullPlan,
   adminCreateQuestion,
+  adminDeleteAccount,
   adminGrantComplimentarySubscription,
   adminPublishPlanVersion,
   adminRejectPayment,
@@ -15,6 +18,8 @@ import {
   adminResolveSecurityEvent,
   adminRevokeSubscription,
   adminSaveSecurityPolicy,
+  adminSetAccountStatus,
+  adminSetFeatureAccess,
   adminUpdateProductPricing,
   completeDeviceSwitch,
   createExamAttempt,
@@ -33,6 +38,7 @@ import {
   isCatalogSeeded,
   needsArishMedPlanSync,
   needsGrade9PlansSync,
+  needsMedY1QBankProductsSync,
   needsMedY2QBankProductsSync,
   needsRealCatalogCleanup,
   seedInitialCatalog,
@@ -41,19 +47,32 @@ import {
   requestDeviceTransfer,
   subscribeDeviceTransferStatus,
   subscribePendingDeviceTransfers,
+  subscribePendingPayments,
   subscribeToActiveSession,
   syncArishMedY2S1OfficialPlan,
   syncGrade9OfficialPlans,
+  syncMedY1QBankProducts,
   syncMedY2QBankProducts,
   syncRealCatalogOnly,
   toggleStudentTaskProgress,
   updateUserLocale,
   verifyAndRegisterDeviceSession,
+  getTimestampMs,
   type DeviceSessionCheckResult,
   type DeviceTransferInfo,
   type DeviceTransferStatus,
 } from './services/platformService.ts';
-import { isAccessWindowOpen } from './lib/securityLogic.ts';
+import {
+  formatPaymentDateTime,
+  formatProviderLabel,
+  getBrowserNotifyPermission,
+  getPaymentSoundEnabled,
+  playPaymentChime,
+  requestBrowserNotifyPermission,
+  setPaymentSoundEnabled,
+  showBrowserPaymentNotification,
+} from './lib/paymentNotifications.ts';
+import { formatEgp, isAccessWindowOpen } from './lib/securityLogic.ts';
 import { OFFICIAL_QBANK_MODULE_IDS } from './lib/qbankCatalog.ts';
 import {
   SUPPORT_HANDLE,
@@ -95,7 +114,7 @@ import { LandingStorefront } from './components/LandingStorefront.tsx';
 import { PlannerWorkspace } from './components/PlannerWorkspace.tsx';
 import { QuestionBankWorkspace } from './components/QuestionBankWorkspace.tsx';
 import { AccountSecurityPanel } from './components/AccountSecurityPanel.tsx';
-import { AdminConsole } from './components/AdminConsole.tsx';
+import { AdminConsole, type AdminTab } from './components/AdminConsole.tsx';
 
 type View = 'catalog' | 'planner' | 'qbank' | 'account' | 'admin';
 type OwnerPreviewMode = 'owner' | 'student_subscribed' | 'student_locked';
@@ -153,6 +172,7 @@ export default function App() {
 
   // QBank state
   const [qbankLoading, setQbankLoading] = useState(false);
+  const [pendingQBankYear, setPendingQBankYear] = useState<1 | 2 | null>(null);
   const [questions, setQuestions] = useState<QuestionItem[]>([]);
   const [exams, setExams] = useState<ExamConfig[]>([]);
   const [attempts, setAttempts] = useState<StudentAttempt[]>([]);
@@ -160,12 +180,30 @@ export default function App() {
   // Admin state
   const [adminUsers, setAdminUsers] = useState<UserProfile[]>([]);
   const [adminSubs, setAdminSubs] = useState<SubscriptionDoc[]>([]);
+  const [adminEntitlements, setAdminEntitlements] = useState<EntitlementDoc[]>([]);
   const [adminPayments, setAdminPayments] = useState<PaymentDoc[]>([]);
   const [adminSecEvents, setAdminSecEvents] = useState<SecurityEvent[]>([]);
   const [adminSessions, setAdminSessions] = useState<ActiveSession[]>([]);
   const [adminAudits, setAdminAudits] = useState<AuditLog[]>([]);
   const [adminRoles, setAdminRoles] = useState<UserRoleDoc[]>([]);
   const [adminQuestions, setAdminQuestions] = useState<QuestionItem[]>([]);
+  const [pendingAdminTab, setPendingAdminTab] = useState<AdminTab | null>(null);
+
+  // Real-time staff payment confirmation notifications
+  const [livePendingPayments, setLivePendingPayments] = useState<PaymentDoc[]>([]);
+  const [paymentToast, setPaymentToast] = useState<PaymentDoc | null>(null);
+  const [toastApproveBusy, setToastApproveBusy] = useState(false);
+  const [toastApproveError, setToastApproveError] = useState('');
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => getPaymentSoundEnabled());
+  const [browserNotifyPerm, setBrowserNotifyPerm] = useState<
+    NotificationPermission | 'unsupported'
+  >(() => getBrowserNotifyPermission());
+  const seenPendingIdsRef = useRef<Set<string>>(new Set());
+  const initializedPendingRef = useRef(false);
+  const baseTitleRef = useRef<string | null>(null);
+  const notifMenuRef = useRef<HTMLDivElement | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
   const t = getCopy(locale);
 
@@ -215,6 +253,7 @@ export default function App() {
     const data = await fetchAdminOverviewData();
     setAdminUsers(data.users);
     setAdminSubs(data.subscriptions);
+    setAdminEntitlements(data.entitlements);
     setAdminPayments(data.payments);
     setAdminSecEvents(data.securityEvents);
     setAdminSessions(data.activeSessions);
@@ -250,20 +289,33 @@ export default function App() {
         return;
       }
       try {
-        const [{ profile: prof, role: userRole }, devResult, pol, seeded] = await Promise.all([
+        const [{ profile: prof, role: userRole }, pol, seeded] = await Promise.all([
           ensureUserProfileAndRole(user, locale),
-          verifyAndRegisterDeviceSession(user),
           getSecurityPolicy(),
           isCatalogSeeded(),
         ]);
         setProfile(prof);
         setRole(userRole);
-        setDeviceState(devResult);
         setPolicy(pol);
         setIsSeeded(seeded);
         if (prof.preferredLocale && prof.preferredLocale !== locale) {
           setLocale(prof.preferredLocale);
         }
+        if (prof.accountStatus === 'suspended' && userRole !== 'super_admin') {
+          setDeviceState(null);
+          setEntitlements([]);
+          setSubscriptions([]);
+          setDevices([]);
+          setActiveSession(null);
+          setLoginEvents([]);
+          setPlanDays([]);
+          setPlanTasks([]);
+          setQuestions([]);
+          setExams([]);
+          return;
+        }
+        const devResult = await verifyAndRegisterDeviceSession(user, userRole === 'super_admin');
+        setDeviceState(devResult);
         if (devResult.status === 'authorized') {
           await refreshCommercial(user.uid);
           if (userRole === 'super_admin' && !autoSyncedRef.current) {
@@ -292,6 +344,10 @@ export default function App() {
                     await syncMedY2QBankProducts(user.uid, user.email ?? '');
                     didSync = true;
                   }
+                  if (await needsMedY1QBankProductsSync()) {
+                    await syncMedY1QBankProducts(user.uid, user.email ?? '');
+                    didSync = true;
+                  }
                 }
                 if (didSync) {
                   const cat = await fetchPublicCatalog();
@@ -318,8 +374,9 @@ export default function App() {
   }, []);
 
   // Active device listens for transfer requests and must approve them explicitly.
+  // Owner account is exempt since it supports simultaneous multi-device sign-in.
   useEffect(() => {
-    if (!fbUser || deviceState?.status !== 'authorized') {
+    if (!fbUser || deviceState?.status !== 'authorized' || role === 'super_admin') {
       setIncomingTransfer(null);
       return;
     }
@@ -328,7 +385,7 @@ export default function App() {
       setIncomingTransfer(request);
     });
     return () => unsub();
-  }, [fbUser, deviceState?.status, deviceState?.deviceId]);
+  }, [fbUser, deviceState?.status, deviceState?.deviceId, role]);
 
   // Instant real-time kick-out when another device takes over or admin revokes session.
   // Super Admin owner stays exempt so multi-device store management never self-locks.
@@ -354,18 +411,200 @@ export default function App() {
 
   const isOwner = role === 'super_admin';
 
+  const isAccountSuspended = Boolean(fbUser && !isOwner && profile?.accountStatus === 'suspended');
+
   const isStaff =
-    role === 'super_admin' ||
-    role === 'platform_admin' ||
-    role === 'academic_manager' ||
-    role === 'qbank_manager' ||
-    role === 'support_staff';
+    !isAccountSuspended &&
+    (role === 'super_admin' ||
+      role === 'platform_admin' ||
+      role === 'academic_manager' ||
+      role === 'qbank_manager' ||
+      role === 'support_staff');
+
+  const canReceivePaymentAlerts =
+    !isAccountSuspended &&
+    (role === 'super_admin' || role === 'platform_admin' || role === 'support_staff');
+
+  const canQuickApprovePayments =
+    !isAccountSuspended && (role === 'super_admin' || role === 'platform_admin');
+
+  const handleOpenBillingPanel = useCallback(() => {
+    setNotifOpen(false);
+    setPaymentToast(null);
+    setToastApproveError('');
+    setOwnerPreviewMode('owner');
+    setPendingAdminTab('billing');
+    setView('admin');
+    if (isStaff) {
+      void refreshAdmin();
+    }
+  }, [isStaff, refreshAdmin]);
+
+  const handleQuickApproveFromToast = useCallback(
+    async (payment: PaymentDoc) => {
+      if (!fbUser || !canQuickApprovePayments) return;
+      setToastApproveBusy(true);
+      setToastApproveError('');
+      try {
+        const sub = adminSubs.find((s) => s.id === payment.subscriptionId);
+        const durationDays = sub
+          ? products.find((p) => p.id === sub.productId)?.durationDays
+          : undefined;
+        await adminApprovePaymentById({
+          actorUid: fbUser.uid,
+          actorEmail: fbUser.email ?? '',
+          payment,
+          durationDays,
+        });
+        setPaymentToast(null);
+        if (view === 'admin') {
+          await refreshAdmin();
+        }
+      } catch (err) {
+        setToastApproveError(
+          err instanceof Error
+            ? err.message.slice(0, 120)
+            : locale === 'ar'
+              ? 'تعذر التفعيل المباشر، افتح لوحة المدفوعات.'
+              : 'Could not approve directly; open billing.',
+        );
+      } finally {
+        setToastApproveBusy(false);
+      }
+    },
+    [fbUser, canQuickApprovePayments, adminSubs, products, view, refreshAdmin, locale],
+  );
+
+  const handleRequestBrowserNotify = useCallback(async () => {
+    const next = await requestBrowserNotifyPermission();
+    setBrowserNotifyPerm(next);
+  }, []);
+
+  const handleToggleSound = useCallback(() => {
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      setPaymentSoundEnabled(next);
+      return next;
+    });
+  }, []);
+
+  // Global real-time listener: alerts ONLY when a customer submits a pending payment for activation
+  useEffect(() => {
+    if (
+      !fbUser ||
+      deviceState?.status !== 'authorized' ||
+      !canReceivePaymentAlerts
+    ) {
+      setLivePendingPayments([]);
+      setPaymentToast(null);
+      setToastApproveError('');
+      initializedPendingRef.current = false;
+      seenPendingIdsRef.current.clear();
+      return;
+    }
+
+    const unsub = subscribePendingPayments((pendingList) => {
+      const onlyPending = pendingList.filter((p) => p.status === 'pending');
+      setLivePendingPayments(onlyPending);
+
+      if (!initializedPendingRef.current) {
+        seenPendingIdsRef.current = new Set(onlyPending.map((p) => p.id));
+        initializedPendingRef.current = true;
+        return;
+      }
+
+      const newlyArrived = onlyPending.filter((p) => !seenPendingIdsRef.current.has(p.id));
+      for (const p of onlyPending) {
+        seenPendingIdsRef.current.add(p.id);
+      }
+
+      if (newlyArrived.length > 0) {
+        const latest = newlyArrived[0];
+        setToastApproveError('');
+        setPaymentToast(latest);
+        if (toastTimerRef.current) {
+          window.clearTimeout(toastTimerRef.current);
+        }
+        toastTimerRef.current = window.setTimeout(() => {
+          setPaymentToast((curr) => (curr?.id === latest.id ? null : curr));
+        }, 20000);
+
+        playPaymentChime();
+        showBrowserPaymentNotification({
+          title:
+            locale === 'ar'
+              ? `تأكيد دفع بانتظار التفعيل · ${formatEgp(latest.amountEgp, 'ar')}`
+              : `Payment confirmation · ${formatEgp(latest.amountEgp, 'en')}`,
+          body: `${latest.userEmail} · ${formatProviderLabel(latest.provider, locale)} · ${latest.externalRef}`,
+          tag: `sinai-pay-${latest.id}`,
+          onClick: handleOpenBillingPanel,
+        });
+
+        // Refresh admin tables immediately so the new row & subscription appear live
+        if (view === 'admin') {
+          void refreshAdmin();
+        }
+      } else {
+        // Auto-close toast if that payment was approved, rejected, or removed
+        setPaymentToast((curr) =>
+          curr && !onlyPending.some((p) => p.id === curr.id) ? null : curr,
+        );
+      }
+    });
+
+    return () => {
+      unsub();
+      if (toastTimerRef.current) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, [fbUser, deviceState?.status, canReceivePaymentAlerts, locale, view, refreshAdmin, handleOpenBillingPanel]);
+
+  // Reflect pending payment confirmations awaiting activation in the browser tab title
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (baseTitleRef.current === null) {
+      baseTitleRef.current = document.title;
+    }
+    const base = baseTitleRef.current;
+    if (canReceivePaymentAlerts && livePendingPayments.length > 0) {
+      document.title =
+        locale === 'ar'
+          ? `(${livePendingPayments.length}) تأكيد دفع للتفعيل · ${base}`
+          : `(${livePendingPayments.length}) Payment to activate · ${base}`;
+    } else {
+      document.title = base;
+    }
+  }, [canReceivePaymentAlerts, livePendingPayments.length, locale]);
+
+  // Close notification dropdown on outside click
+  useEffect(() => {
+    if (!notifOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (notifMenuRef.current && !notifMenuRef.current.contains(e.target as Node)) {
+        setNotifOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
+  }, [notifOpen]);
 
   // Only active, unexpired access counts. Firestore rules enforce the same expiry check.
   const activeSubscriptions = useMemo(
     () => subscriptions.filter((s) => s.status === 'active' && isAccessWindowOpen(s.expiresAt)),
     [subscriptions],
   );
+
+  const hasPlannerAccess =
+    role === 'super_admin' ||
+    role === 'platform_admin' ||
+    role === 'academic_manager' ||
+    entitlements.some(
+      (e) =>
+        e.featureKey === 'planner' &&
+        e.status === 'active' &&
+        isAccessWindowOpen(e.validUntil),
+    );
 
   const hasQBankAccess =
     role === 'super_admin' ||
@@ -378,7 +617,7 @@ export default function App() {
         isAccessWindowOpen(e.validUntil),
     );
 
-  // Per-plan access control: each real study plan unlocks strictly via its own dedicated package
+  // Per-plan access control: requires active 'planner' entitlement AND matching active subscription
   const unlockedPlanIds = useMemo(() => {
     const allIds = availablePlans.map((p) => p.id);
     if (isOwner) {
@@ -386,6 +625,9 @@ export default function App() {
     }
     if (role === 'platform_admin' || role === 'academic_manager') {
       return allIds;
+    }
+    if (!hasPlannerAccess) {
+      return [];
     }
     const activeSubs = activeSubscriptions;
     if (activeSubs.some((s) => s.productId === 'prod_planner' || s.productId === 'prod_bundle')) {
@@ -398,16 +640,18 @@ export default function App() {
       if (pid) ids.add(pid);
     }
     return Array.from(ids);
-  }, [isOwner, ownerPreviewMode, role, availablePlans, activeSubscriptions, products]);
+  }, [isOwner, ownerPreviewMode, role, hasPlannerAccess, availablePlans, activeSubscriptions, products]);
 
-  // Per-module QBank access control: unlocks strictly via single-module (50 EGP),
-  // 3-Module QBank (120 EGP), or Full Finals Bundle (150 EGP) active subscriptions.
+  // Per-module QBank access control: requires active 'question_bank' entitlement AND matching active subscription
   const unlockedQBankModuleIds = useMemo(() => {
     if (isOwner) {
       return ownerPreviewMode === 'student_locked' ? [] : OFFICIAL_QBANK_MODULE_IDS;
     }
     if (role === 'platform_admin' || role === 'qbank_manager') {
       return OFFICIAL_QBANK_MODULE_IDS;
+    }
+    if (!hasQBankAccess) {
+      return [];
     }
     const activeSubs = activeSubscriptions;
     const ids = new Set<string>();
@@ -418,11 +662,11 @@ export default function App() {
       }
     }
     return Array.from(ids);
-  }, [isOwner, ownerPreviewMode, role, activeSubscriptions, products]);
+  }, [isOwner, ownerPreviewMode, role, hasQBankAccess, activeSubscriptions, products]);
 
   const effectiveQBankAccess = isOwner
     ? ownerPreviewMode !== 'student_locked'
-    : hasQBankAccess || unlockedQBankModuleIds.length > 0;
+    : hasQBankAccess;
 
   const showAdminNav = isOwner ? ownerPreviewMode === 'owner' : isStaff;
   const isSelectedPlanUnlocked = unlockedPlanIds.includes(selectedPlanId);
@@ -499,6 +743,11 @@ export default function App() {
   const handleOpenPlan = useCallback((planId: string) => {
     setSelectedPlanId(planId);
     setView('planner');
+  }, []);
+
+  const handleOpenQBankYear = useCallback((year: 1 | 2) => {
+    setPendingQBankYear(year);
+    setView('qbank');
   }, []);
 
   const handleToggleLocale = () => {
@@ -602,6 +851,7 @@ export default function App() {
   };
 
   const isDeviceBlocked =
+    !isOwner &&
     Boolean(fbUser) &&
     deviceState !== null &&
     (deviceState.status === 'challenge_required' ||
@@ -609,8 +859,8 @@ export default function App() {
       deviceState.status === 'session_replaced');
 
   return (
-    <div className="min-h-screen bg-white dark:bg-[#070d19] text-slate-900 dark:text-slate-100 flex flex-col">
-      {incomingTransfer && fbUser && deviceState?.status === 'authorized' && (
+    <div className="min-h-screen w-full overflow-x-clip bg-white dark:bg-[#070d19] text-slate-900 dark:text-slate-100 flex flex-col">
+      {!isOwner && incomingTransfer && fbUser && deviceState?.status === 'authorized' && (
         <DeviceTransferApprovalModal
           locale={locale}
           requesterLabel={incomingTransfer.requesterLabel}
@@ -621,18 +871,18 @@ export default function App() {
         />
       )}
       {/* Crisp 3-Zone Top Bar */}
-      <header className="sticky top-0 z-40 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/92 dark:bg-[#070d19]/92 backdrop-blur-md">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 h-[68px] flex items-center justify-between gap-6">
+      <header className="sticky top-0 z-40 w-full border-b border-slate-200/80 dark:border-slate-800/80 bg-white/92 dark:bg-[#070d19]/92 backdrop-blur-md">
+        <div className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8 h-[64px] sm:h-[68px] flex items-center justify-between gap-2 sm:gap-6">
           {/* Zone 1: Seamless Brand Mark + Wordmark */}
           <button
             type="button"
             onClick={() => setView('catalog')}
-            className="inline-flex items-center gap-2.5 text-lg font-extrabold tracking-tight text-[#0b2545] dark:text-white whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2 sm:gap-2.5 text-base sm:text-lg font-extrabold tracking-tight text-[#0b2545] dark:text-white whitespace-nowrap shrink-0"
           >
             <img
               src={LOGO_SRC}
               alt="Sinai QB"
-              className="h-10 w-10 object-contain shrink-0 mix-blend-multiply dark:mix-blend-normal dark:bg-white dark:rounded-lg dark:p-0.5"
+              className="h-9 w-9 sm:h-10 sm:w-10 object-contain shrink-0 mix-blend-multiply dark:mix-blend-normal dark:bg-white dark:rounded-lg dark:p-0.5"
             />
             <span className="tracking-tight">
               Sinai <span className="text-[#c2841a] dark:text-[#e2ac49]">QB</span>
@@ -698,12 +948,124 @@ export default function App() {
                 }`}
               >
                 {t.navAdmin}
+                {canReceivePaymentAlerts && livePendingPayments.length > 0
+                  ? ` (${livePendingPayments.length})`
+                  : ''}
               </button>
             )}
           </nav>
 
           {/* Zone 3: Compact Primary Action + Utility */}
           <div className="flex items-center gap-2 shrink-0">
+            {fbUser && canReceivePaymentAlerts && (
+              <div ref={notifMenuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setNotifOpen((o) => !o)}
+                  title={locale === 'ar' ? 'إشعارات الدفع' : 'Payment notifications'}
+                  aria-label={locale === 'ar' ? 'إشعارات الدفع' : 'Payment notifications'}
+                  className="relative rounded-lg p-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                >
+                  <Bell className="h-4 w-4" />
+                  {livePendingPayments.length > 0 && (
+                    <span className="absolute -top-0.5 -end-0.5 min-w-[17px] h-[17px] px-1 rounded-full bg-amber-600 text-white text-[10px] font-bold font-mono tabular-nums flex items-center justify-center leading-none">
+                      {livePendingPayments.length > 9 ? '9+' : livePendingPayments.length}
+                    </span>
+                  )}
+                </button>
+
+                {notifOpen && (
+                  <div className="absolute end-0 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-lg z-50 overflow-hidden">
+                    <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-900 dark:text-white">
+                        {locale === 'ar'
+                          ? `طلبات الدفع الجديدة (${livePendingPayments.length})`
+                          : `Pending payments (${livePendingPayments.length})`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleToggleSound}
+                        title={soundEnabled ? 'Mute sound' : 'Unmute sound'}
+                        className="p-1 rounded-md text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      >
+                        {soundEnabled ? (
+                          <Volume2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                        ) : (
+                          <VolumeX className="h-3.5 w-3.5 text-slate-400" />
+                        )}
+                      </button>
+                    </div>
+
+                    {livePendingPayments.length === 0 ? (
+                      <p className="px-4 py-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                        {locale === 'ar'
+                          ? 'مفيش طلبات دفع بانتظار المراجعة حالياً.'
+                          : 'No pending payments right now.'}
+                      </p>
+                    ) : (
+                      <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                        {livePendingPayments.slice(0, 6).map((p) => {
+                          const dt = formatPaymentDateTime(getTimestampMs(p.createdAt), locale);
+                          return (
+                            <button
+                              key={p.id}
+                              type="button"
+                              onClick={handleOpenBillingPanel}
+                              className="w-full px-4 py-3 text-start hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors space-y-0.5"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                                  {p.userEmail}
+                                </span>
+                                <span className="text-xs font-mono font-bold tabular-nums text-amber-700 dark:text-amber-400 shrink-0">
+                                  {formatEgp(p.amountEgp, locale)}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                {formatProviderLabel(p.provider, locale)} ·{' '}
+                                <span dir="ltr" className="font-mono">
+                                  {p.externalRef}
+                                </span>{' '}
+                                · {dt.relative}
+                              </p>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <div className="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 flex items-center justify-between gap-2">
+                      {browserNotifyPerm === 'default' ? (
+                        <button
+                          type="button"
+                          onClick={() => void handleRequestBrowserNotify()}
+                          className="text-[11px] font-semibold text-[#c2841a] dark:text-[#e2ac49] hover:underline underline-offset-4"
+                        >
+                          {locale === 'ar' ? 'تفعيل إشعارات المتصفح' : 'Enable browser alerts'}
+                        </button>
+                      ) : (
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {browserNotifyPerm === 'granted'
+                            ? locale === 'ar'
+                              ? 'إشعارات المتصفح مفعّلة'
+                              : 'Browser alerts on'
+                            : locale === 'ar'
+                              ? 'تنبيه داخل الموقع'
+                              : 'In-app alerts only'}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleOpenBillingPanel}
+                        className="text-xs font-bold text-[#0b2545] dark:text-white hover:underline underline-offset-4 whitespace-nowrap shrink-0"
+                      >
+                        {locale === 'ar' ? 'لوحة المدفوعات' : 'Open billing'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
             <button
               type="button"
               onClick={handleToggleLocale}
@@ -743,7 +1105,7 @@ export default function App() {
       </header>
 
       {/* Mobile Navigation Strip (Compact) */}
-      <div className="md:hidden border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-3 py-2 flex items-center gap-1 overflow-x-auto">
+      <div className="md:hidden w-full border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-3 py-2 flex items-center gap-1 overflow-x-auto">
         {(
           [
             ['catalog', t.navCatalog, true],
@@ -766,19 +1128,22 @@ export default function App() {
               }`}
             >
               {label}
+              {v === 'admin' && canReceivePaymentAlerts && livePendingPayments.length > 0
+                ? ` (${livePendingPayments.length})`
+                : ''}
             </button>
           ))}
       </div>
 
       {/* Super Admin Owner Preview Bar (Visible ONLY to the platform owner) */}
       {fbUser && isOwner && (
-        <div className="border-b border-[#c88a1e]/30 bg-[#0b2545] text-white">
-          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-2 flex flex-wrap items-center justify-between gap-3 text-xs">
-            <div className="flex flex-wrap items-center gap-2">
+        <div className="w-full border-b border-[#c88a1e]/30 bg-[#0b2545] text-white">
+          <div className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+            <div className="flex flex-wrap items-center gap-2 max-w-full">
               <span className="font-bold text-[#f0c775]">
                 {locale === 'ar' ? 'وضع المالك (ظاهر لك فقط):' : 'Owner View (Only visible to you):'}
               </span>
-              <div className="inline-flex items-center rounded-lg bg-white/10 p-0.5">
+              <div className="flex flex-wrap items-center gap-1 rounded-lg bg-white/10 p-1 max-w-full">
                 {(
                   [
                     ['owner', locale === 'ar' ? 'المالك (كل شيء مفتوح)' : 'Owner (Full Access)'],
@@ -841,7 +1206,7 @@ export default function App() {
       {/* Main Content — Full-bleed for Landing Storefront, Contained for Workspaces */}
       <main
         className={`flex-1 w-full ${
-          view === 'catalog' && !isDeviceBlocked
+          view === 'catalog' && !isDeviceBlocked && !isAccountSuspended
             ? ''
             : 'mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-8'
         }`}
@@ -851,6 +1216,39 @@ export default function App() {
             <div className="py-28 flex flex-col items-center justify-center gap-3 text-sm text-slate-500">
               <div className="h-7 w-7 rounded-full border-2 border-[#0b2545]/20 border-t-[#c2841a] animate-spin" />
               <span>{locale === 'ar' ? 'جاري تحميل المنصة...' : 'Loading Sinai QB...'}</span>
+            </div>
+          ) : isAccountSuspended ? (
+            <div className="mx-auto max-w-md py-20">
+              <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-white dark:bg-slate-900 p-8 text-center space-y-4">
+                <div className="mx-auto h-11 w-11 rounded-full bg-rose-50 dark:bg-rose-950/40 flex items-center justify-center text-rose-700 dark:text-rose-400">
+                  <UserX className="h-5 w-5" />
+                </div>
+                <h1 className="text-lg font-bold text-slate-900 dark:text-white">
+                  {locale === 'ar' ? 'تم إلغاء تفعيل هذا الحساب' : 'Account Deactivated'}
+                </h1>
+                <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                  {locale === 'ar'
+                    ? 'تم إيقاف الحساب وإلغاء اشتراكاته من قبل إدارة المنصة. للمساعدة أو الاستفسار يرجى التواصل مع الدعم الفني.'
+                    : 'Your account has been deactivated and its subscriptions revoked by platform administration. Please contact support for assistance.'}
+                </p>
+                <div className="pt-2 flex items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => void logOut()}
+                    className="rounded-lg bg-[#0b2545] dark:bg-[#c88a1e] px-5 py-2 text-xs font-semibold text-white hover:bg-[#081c36] dark:hover:bg-[#b07716] transition-colors"
+                  >
+                    {t.signOut}
+                  </button>
+                  <a
+                    href={WHATSAPP_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="rounded-lg border border-slate-300 dark:border-slate-700 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                  >
+                    {locale === 'ar' ? 'تواصل مع الدعم' : 'Contact Support'}
+                  </a>
+                </div>
+              </div>
             </div>
           ) : isDeviceBlocked && deviceState ? (
             <DeviceChallengeModal
@@ -891,6 +1289,7 @@ export default function App() {
               onSubmitOrder={handleSubmitOrder}
               onNavigate={(v) => setView(v)}
               onOpenPlan={handleOpenPlan}
+              onOpenQBankYear={handleOpenQBankYear}
             />
           ) : view === 'planner' ? (
             <PlannerWorkspace
@@ -942,6 +1341,8 @@ export default function App() {
                 setAttempts(refreshed.attempts);
               }}
               onSubscribeProduct={handleSubscribeProduct}
+              initialYearFilter={pendingQBankYear}
+              onClearInitialYearFilter={() => setPendingQBankYear(null)}
               onGoToCatalog={() => {
                 setView('catalog');
                 window.setTimeout(() => {
@@ -966,6 +1367,7 @@ export default function App() {
           ) : view === 'admin' && fbUser && isStaff ? (
             <AdminConsole
               locale={locale}
+              actorUid={fbUser.uid}
               actorRole={role}
               isSeeded={isSeeded}
               products={products}
@@ -975,6 +1377,7 @@ export default function App() {
               currentPlanVersion={plan?.versionNumber ?? 1}
               users={adminUsers}
               subscriptions={adminSubs}
+              entitlements={adminEntitlements}
               payments={adminPayments}
               securityEvents={adminSecEvents}
               activeSessions={adminSessions}
@@ -1013,6 +1416,17 @@ export default function App() {
                   durationDays: products.find((p) => p.id === sub.productId)?.durationDays,
                 }).then(() => undefined)
               }
+              onApprovePendingAsComplimentary={(pay, sub) =>
+                adminApprovePendingAsComplimentary({
+                  actorUid: fbUser.uid,
+                  actorEmail: fbUser.email ?? '',
+                  payment: pay,
+                  subscription: sub,
+                  durationDays: products.find((p) => p.id === sub.productId)?.durationDays,
+                }).then(() => {
+                  setPaymentToast((curr) => (curr?.id === pay.id ? null : curr));
+                })
+              }
               onRejectPayment={(pay, sub) =>
                 adminRejectPayment({
                   actorUid: fbUser.uid,
@@ -1029,6 +1443,36 @@ export default function App() {
                   reason,
                 })
               }
+              onSetFeatureAccess={(targetUser, featureKey, nextStatus) =>
+                adminSetFeatureAccess({
+                  actorUid: fbUser.uid,
+                  actorEmail: fbUser.email ?? '',
+                  targetUser,
+                  featureKey,
+                  status: nextStatus,
+                })
+              }
+              onToggleAccountStatus={async (targetUser, nextStatus) => {
+                const res = await adminSetAccountStatus({
+                  actorUid: fbUser.uid,
+                  actorEmail: fbUser.email ?? '',
+                  targetUser,
+                  accountStatus: nextStatus,
+                });
+                if (nextStatus === 'suspended') {
+                  setPaymentToast((curr) => (curr?.userId === targetUser.uid ? null : curr));
+                }
+                return res;
+              }}
+              onDeleteAccount={async (targetUser) => {
+                const res = await adminDeleteAccount({
+                  actorUid: fbUser.uid,
+                  actorEmail: fbUser.email ?? '',
+                  targetUser,
+                });
+                setPaymentToast((curr) => (curr?.userId === targetUser.uid ? null : curr));
+                return res;
+              }}
               onGrantComplimentarySub={async (params) => {
                 await adminGrantComplimentarySubscription({
                   actorUid: fbUser.uid,
@@ -1071,10 +1515,97 @@ export default function App() {
                   role: targetRole,
                 })
               }
+              initialTab={pendingAdminTab}
+              onClearInitialTab={() => setPendingAdminTab(null)}
+              livePendingCount={livePendingPayments.length}
+              browserNotifyPermission={browserNotifyPerm}
+              soundEnabled={soundEnabled}
+              onRequestBrowserNotify={handleRequestBrowserNotify}
+              onToggleSound={handleToggleSound}
             />
           ) : null}
         </ErrorBoundary>
       </main>
+
+      {/* Real-time New Payment Confirmation Toast (Fires strictly when a student confirms payment for activation) */}
+      {paymentToast && canReceivePaymentAlerts && (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="fixed bottom-5 end-5 z-50 w-[calc(100vw-2.5rem)] max-w-sm rounded-xl border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 shadow-xl p-4 space-y-3"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <Bell className="h-4 w-4 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
+              <div className="min-w-0 space-y-0.5">
+                <p className="text-sm font-bold text-slate-900 dark:text-white">
+                  {locale === 'ar'
+                    ? `تأكيد دفع جديد · ${formatEgp(paymentToast.amountEgp, 'ar')}`
+                    : `Payment confirmation · ${formatEgp(paymentToast.amountEgp, 'en')}`}
+                </p>
+                <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
+                  {paymentToast.userEmail}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {formatProviderLabel(paymentToast.provider, locale)} ·{' '}
+                  <span dir="ltr" className="font-mono font-semibold text-slate-700 dark:text-slate-200">
+                    {paymentToast.externalRef}
+                  </span>
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPaymentToast(null)}
+              aria-label={locale === 'ar' ? 'إغلاق' : 'Dismiss'}
+              className="rounded-md p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          {toastApproveError && (
+            <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
+              {toastApproveError}
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {canQuickApprovePayments && (
+              <button
+                type="button"
+                disabled={toastApproveBusy}
+                onClick={() => void handleQuickApproveFromToast(paymentToast)}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50 transition-colors whitespace-nowrap"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  {toastApproveBusy
+                    ? locale === 'ar'
+                      ? 'جاري التفعيل...'
+                      : 'Activating...'
+                    : locale === 'ar'
+                      ? 'اعتماد وتفعيل الآن'
+                      : 'Approve & Activate'}
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={toastApproveBusy}
+              onClick={handleOpenBillingPanel}
+              className="rounded-lg bg-[#0b2545] dark:bg-[#c88a1e] px-3 py-2 text-xs font-semibold text-white hover:bg-[#081c36] dark:hover:bg-[#b07716] transition-colors whitespace-nowrap"
+            >
+              {locale === 'ar' ? 'مراجعة' : 'Review'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setPaymentToast(null)}
+              className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap"
+            >
+              {locale === 'ar' ? 'لاحقًا' : 'Later'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Flagship Deep Navy Editorial Footer */}
       <footer className="bg-[#07192f] text-slate-300 border-t border-white/10">

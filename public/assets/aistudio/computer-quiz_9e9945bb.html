@@ -1,0 +1,819 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f766e">
+<meta name="description" content="بنك أسئلة موديولات الدم والتنفس والقلب — MCQ و MEQ مع شرح لكل إجابة صحيحة ومراجعة متباعدة.">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="كويز المذاكرة">
+<title>كويز — Computer</title>
+<style>
+  :root{
+    --bg:#f2f6fb; --card:#ffffff; --ink:#16243a; --muted:#6b7a90;
+    --brand:#0f766e; --brand2:#0d9488; --brand-soft:#e6f4f2;
+    --ok:#15803d; --ok-bg:#e8f7ee; --bad:#b91c1c; --bad-bg:#fdecec;
+    --line:#dfe7f1; --shadow:0 6px 22px rgba(20,40,70,.08);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--ink);
+    font-family:"Segoe UI",Tahoma,"Noto Kufi Arabic",Arial,sans-serif;line-height:1.65}
+  body{padding-bottom:40px}
+  .wrap{max-width:900px;margin:0 auto;padding:18px 14px}
+  header.top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0 18px}
+  header.top h1{font-size:1.5rem;margin:0}
+  header.top p{margin:2px 0 0;color:var(--muted);font-size:.92rem}
+  .badge{background:var(--brand-soft);color:var(--brand);padding:4px 10px;border-radius:999px;font-size:.8rem;font-weight:700;white-space:nowrap}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(255px,1fr));gap:14px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:var(--shadow)}
+  .btn.dl{text-decoration:none;display:inline-flex;align-items:center;gap:4px}
+  .mod-card{display:flex;flex-direction:column;gap:8px;cursor:pointer;transition:transform .12s ease, box-shadow .12s}
+  .mod-card:hover{transform:translateY(-2px)}
+  .mod-head{display:flex;align-items:center;gap:10px}
+  .mod-icon{font-size:1.7rem}
+  .mod-name{font-weight:800;font-size:1.06rem}
+  .mod-meta{color:var(--muted);font-size:.88rem}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .btn{border:0;border-radius:12px;padding:10px 18px;font-size:.95rem;font-weight:700;cursor:pointer;font-family:inherit;transition:opacity .12s}
+  .btn:hover{opacity:.92}
+  .btn.primary{background:var(--brand);color:#fff}
+  .btn.soft{background:var(--brand-soft);color:var(--brand)}
+  .btn.ghost{background:transparent;color:var(--muted);border:1px solid var(--line)}
+  .btn.good{background:var(--ok);color:#fff}
+  .btn.bad{background:var(--bad);color:#fff}
+  .btn:disabled{opacity:.5;cursor:default}
+  .hidden{display:none !important}
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;font-size:.86rem;cursor:pointer;font-family:inherit;user-select:none}
+  .chip.on{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:700}
+  .label{font-weight:800;margin:16px 0 8px;font-size:.98rem}
+  .seg{display:flex;gap:8px;flex-wrap:wrap}
+  .seg .chip{border-radius:10px}
+  .switch{display:inline-flex;align-items:center;gap:8px;cursor:pointer;user-select:none}
+  .switch input{width:18px;height:18px;accent-color:var(--brand)}
+  progress{width:100%;height:10px;border-radius:99px;overflow:hidden;border:0;background:#e3eaf3}
+  progress::-webkit-progress-bar{background:#e3eaf3}
+  progress::-webkit-progress-value{background:linear-gradient(90deg,var(--brand),var(--brand2))}
+  .q-top{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:.88rem;margin-bottom:8px;gap:8px;flex-wrap:wrap}
+  .tag{background:#eef2f8;color:#42546f;border-radius:8px;padding:2px 9px;font-size:.78rem}
+  .tag.meq{background:#fff3e0;color:#9a5b00}
+  .q-text{font-size:1.12rem;font-weight:700;margin:12px 0 14px;white-space:pre-wrap}
+  .opts{display:flex;flex-direction:column;gap:10px}
+  .opt{display:flex;gap:10px;align-items:flex-start;text-align:right;background:#fff;border:2px solid var(--line);border-radius:13px;
+    padding:11px 13px;cursor:pointer;font-family:inherit;font-size:1rem;color:var(--ink);line-height:1.55;transition:border-color .1s,background .1s}
+  .opt:hover:not(.locked){border-color:var(--brand2);background:#f7fcfc}
+  .opt .let{flex:0 0 28px;height:28px;border-radius:50%;background:#eef2f8;color:#42546f;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:.9rem;margin-top:1px}
+  .opt.correct{border-color:var(--ok);background:var(--ok-bg)}
+  .opt.correct .let{background:var(--ok);color:#fff}
+  .opt.wrong{border-color:var(--bad);background:var(--bad-bg)}
+  .opt.wrong .let{background:var(--bad);color:#fff}
+  .opt.locked{cursor:default}
+  .fb{margin-top:14px;border-radius:12px;padding:12px 14px;font-size:.96rem}
+  .fb.ok{background:var(--ok-bg);color:#14532d;border:1px solid #b7e4c7}
+  .fb.bad{background:var(--bad-bg);color:#7f1d1d;border:1px solid #f5c2c2}
+  .fb b{font-weight:800}
+  .fb .expl{margin-top:6px;color:#334155;font-size:.92rem}
+  .qfoot{display:flex;justify-content:flex-end;margin-top:16px}
+  .score-big{font-size:2.6rem;font-weight:900;color:var(--brand);text-align:center;margin:14px 0 2px}
+  .score-sub{text-align:center;color:var(--muted);margin-bottom:8px}
+  .review-item{border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:12px;background:#fff}
+  .review-item .rq{font-weight:800;margin-bottom:8px;white-space:pre-wrap}
+  .pill{display:inline-block;border-radius:8px;padding:2px 9px;font-size:.82rem;font-weight:700;margin:2px 0}
+  .pill.bad{background:var(--bad-bg);color:var(--bad)}
+  .pill.ok{background:var(--ok-bg);color:var(--ok)}
+  details.rev{border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-top:10px;background:#fff}
+  details.rev summary{cursor:pointer;font-weight:700;white-space:pre-wrap}
+  details.rev .a{margin-top:8px;color:var(--ok);font-weight:700}
+  .back-btn{background:none;border:0;color:var(--brand);font-weight:800;cursor:pointer;font-family:inherit;font-size:.95rem;padding:4px}
+  .empty{color:var(--muted);text-align:center;padding:30px}
+  footer.note{color:var(--muted);font-size:.8rem;text-align:center;margin-top:26px}
+  .q-img{display:block;max-width:100%;max-height:46vh;margin:0 auto 12px;border-radius:12px;border:1px solid var(--line);background:#fff}
+  .q-img.small{max-height:32vh;margin:8px 0}
+  /* MEQ */
+  .meq-reveal{display:flex;flex-direction:column;gap:10px}
+  .reveal-btn{background:#fff3e0;color:#9a5b00;border:2px solid #f3d29a;border-radius:13px;padding:12px 14px;font-family:inherit;font-size:1rem;font-weight:800;cursor:pointer;text-align:center}
+  .model-answer{background:#fbfcff;border:1px solid var(--line);border-right:4px solid var(--brand2);border-radius:12px;padding:12px 14px;white-space:pre-wrap;font-size:.97rem;line-height:1.75;max-height:55vh;overflow:auto}
+  .model-title{font-weight:800;color:var(--brand);margin-bottom:6px}
+  .selfgrade{margin-top:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  .selfgrade .hint{color:var(--muted);font-size:.88rem;width:100%}
+  .tag.imp{background:#fff7df;color:#8a5a00;font-weight:700}
+  .sr-panel{margin-bottom:14px}
+  .sr-row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0;border-top:1px dashed var(--line);margin-top:10px}
+  .sr-row .btn{padding:8px 14px;font-size:.88rem}
+  .recall-box{display:flex;flex-direction:column;gap:10px;background:#f7fbff;border:2px dashed #b9d6ef;border-radius:13px;padding:12px}
+  .recall-hint{font-size:.92rem;color:#2c5282;font-weight:700}
+  .recall-area{border:1px solid var(--line);border-radius:10px;padding:9px 11px;font-family:inherit;font-size:.95rem;resize:vertical}
+  .srs-next{margin-top:8px;font-size:.86rem;color:var(--muted);font-weight:600}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>📝 كويز المراجعة التفاعلي</h1>
+      <p>موديول الدم • موديول التنفس • موديول القلب • موديول القلب والأوعية — MCQ و MEQ</p>
+    </div>
+    <div class="row" style="gap:8px;justify-content:flex-end">
+      <button class="btn soft hidden" id="installBtn" style="white-space:nowrap">⬇️ تثبيت التطبيق</button>
+      <span class="badge" id="totalBadge"></span>
+    </div>
+  </header>
+
+  <!-- HOME -->
+  <section id="home">
+    <div class="card sr-panel">
+      <div class="row" style="justify-content:space-between">
+        <div>
+          <b>📅 التكرار المتباعد — مراجعة اليوم</b>
+          <div class="mod-meta" id="srSummary"></div>
+        </div>
+        <button class="btn primary" id="srStartAll">ابدأ مراجعة اليوم</button>
+      </div>
+      <div id="srMods"></div>
+    </div>
+    <div class="grid" id="moduleGrid"></div>
+    <footer class="note">الأسئلة والإجابات مسحوبة من ملفاتك. أسئلة MEQ تظهر بنموذج الإجابة وتقيّم نفسك بنفسك. التكرار المتباعد بيرجّع لك كل سؤال في الوقت المناسب، ووضع الاسترجاع النشط يخليك تفكر قبل ما تشوف الاختيارات.</footer>
+  </section>
+
+  <!-- SETUP -->
+  <section id="setup" class="hidden">
+    <button class="back-btn" id="setupBack">→ العودة للرئيسية</button>
+    <div class="card" style="margin-top:10px">
+      <h2 id="setupTitle" style="margin:4px 0 2px"></h2>
+      <p class="mod-meta" id="setupMeta"></p>
+      <div class="label">اختر الأقسام / المواد (اضغط لاختيار/إلغاء):</div>
+      <div class="chips" id="sectionChips"></div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn ghost" id="allSecsBtn">تحديد الكل</button>
+        <button class="btn ghost" id="noSecsBtn">إلغاء الكل</button>
+      </div>
+      <div class="label">عدد الأسئلة في الاختبار:</div>
+      <div class="seg" id="countSeg"></div>
+      <div class="label">ترتيب الأسئلة:</div>
+      <div class="row">
+        <label class="switch"><input type="checkbox" id="shuffleChk" checked> ترتيب عشوائي</label>
+        <label class="switch"><input type="checkbox" id="onlyMcqChk"> أسئلة MCQ فقط (بدون MEQ)</label>
+      </div>
+      <div class="label">التركيز على الأهم:</div>
+      <div class="seg" id="focusSeg"></div>
+      <div class="row" style="margin-top:10px">
+        <label class="switch"><input type="checkbox" id="recallChk" checked> وضع الاسترجاع النشط: فكّر/اكتب الإجابة قبل ما تشوف الاختيارات</label>
+      </div>
+      <div class="row" style="margin-top:20px">
+        <button class="btn primary" id="startBtn">ابدأ الاختبار</button>
+        <button class="btn soft" id="reviewBtn">وضع المراجعة (كل الأسئلة بالإجابات)</button>
+      </div>
+      <p class="mod-meta" id="pickInfo" style="margin-top:10px"></p>
+    </div>
+  </section>
+
+  <!-- QUIZ -->
+  <section id="quiz" class="hidden">
+    <div class="card">
+      <div class="q-top">
+        <span id="qCounter"></span>
+        <span><span class="badge" id="scoreBadge"></span></span>
+      </div>
+      <progress id="qProgress" value="0" max="100"></progress>
+      <div class="q-top" style="margin-top:12px">
+        <span id="qTags"></span>
+        <button class="back-btn" id="quitBtn">إنهاء الخروج</button>
+      </div>
+      <img id="qImg" class="q-img hidden" alt="صورة السؤال">
+      <div class="q-text" id="qText"></div>
+      <div class="opts" id="qOpts"></div>
+      <div class="fb hidden" id="qFb"></div>
+      <div class="qfoot">
+        <button class="btn primary hidden" id="nextBtn">السؤال التالي ⬅</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- RESULT -->
+  <section id="result" class="hidden">
+    <div class="card">
+      <div class="score-big" id="resScore"></div>
+      <div class="score-sub" id="resSub"></div>
+      <div class="mod-meta" id="resSrs" style="text-align:center"></div>
+      <div class="row" style="justify-content:center;margin-top:14px">
+        <button class="btn primary" id="retryBtn">إعادة الاختبار</button>
+        <button class="btn soft" id="wrongToggle">مراجعة الأخطاء</button>
+        <button class="btn ghost" id="homeBtn">الرئيسية</button>
+      </div>
+    </div>
+    <div id="wrongList"></div>
+  </section>
+
+  <!-- REVIEW -->
+  <section id="review" class="hidden">
+    <button class="back-btn" id="reviewBack">→ العودة للرئيسية</button>
+    <div class="card" style="margin-top:10px">
+      <h2 id="reviewTitle" style="margin:4px 0"></h2>
+      <p class="mod-meta">اضغط على أي سؤال لعرض الإجابة الصحيحة أو نموذج الإجابة.</p>
+    </div>
+    <div id="reviewList"></div>
+  </section>
+</div>
+
+<script>
+const QUIZ_DATA = {"modules":[{"id":"computer","name":"Computer","icon":"💻","questions":[{"q":"Word program represent …………….","o":[{"l":"A","t":"System software"},{"l":"B","t":"Application Software"},{"l":"C","t":"operating system"},{"l":"D","t":"Utilities"}],"a":"B","src":"COMPUTER MCQ ( ANS ).docx","type":"mcq","id":1,"sec":"Computer"},{"q":"Linux  is ……………..","o":[{"l":"A","t":"Application Software"},{"l":"B","t":"operating system"},{"l":"C","t":"Utilities"},{"l":"D","t":"None of them"}],"a":"B","src":"COMPUTER MCQ ( ANS ).docx","type":"mcq","id":2,"sec":"Computer"},{"q":"……………………..perform specific tasks related to managing computer resources","o":[{"l":"A","t":"Application Software"},{"l":"B","t":"operating system"},{"l":"C","t":"Utilities"},{"l":"D","t":"None of them"}],"a":"C","src":"COMPUTER MCQ ( ANS ).docx","type":"mcq","id":3,"sec":"Computer"},{"q":"Apple’s iMovie software is designed to run with the………………","o":[{"l":"A","t":"Mac OS"},{"l":"B","t":"Android"},{"l":"C","t":"Windows"},{"l":"D","t":"None of them"}],"a":"A","src":"COMPUTER MCQ ( ANS ).docx","type":"mcq","id":4,"sec":"Computer"},{"q":"Antivirus programs are …………….","o":[{"l":"A","t":"System software"},{"l":"B","t":"Application Software"},{"l":"C","t":"operating system"},{"l":"D","t":"Utilities"}],"a":"B","src":"COMPUTER MCQ ( ANS ).docx","type":"mcq","id":5,"sec":"Computer"},{"q":"Secondary storage is…..............","o":[{"l":"A","t":"Input"},{"l":"B","t":"output"},{"l":"C","t":"memory"},{"l":"D","t":"processor"}],"a":"C","src":"COMPUTER MCQ ( ANS ).docx","type":"mcq","id":6,"sec":"Computer"},{"q":"Keyboard is…........device","o":[{"l":"A","t":"Input"},{"l":"B","t":"output"},{"l":"C","t":"memory"},{"l":"D","t":"processor"}],"a":"A","src":"COMPUTER MCQ ( ANS ).docx","type":"mcq","id":7,"sec":"Computer"},{"q":"Modem device is used for…...........","o":[{"l":"A","t":"Input"},{"l":"B","t":"Communication"},{"l":"C","t":"memory"},{"l":"D","t":"processor"}],"a":"B","src":"COMPUTER MCQ ( ANS ).docx","type":"mcq","id":8,"sec":"Computer"},{"q":"………..... transmits data over short distances; widely used for a variety of wireless devices.","o":[{"l":"A","t":"Bluetooth"},{"l":"B","t":"Wi-Fi"},{"l":"C","t":"WiMAX"},{"l":"D","t":"Satellite"}],"a":"A","src":"COMPUTER MCQ ( ANS ).docx","type":"mcq","id":9,"sec":"Computer"},{"q":"Any device connected to a network is called………………","o":[{"l":"A","t":"Node"},{"l":"B","t":"Server"},{"l":"C","t":"Client"},{"l":"D","t":"NIC"}],"a":"A","src":"COMPUTER MCQ ( ANS ).docx","type":"mcq","id":10,"sec":"Computer"},{"q":"…………….. provides a fast, efficient alternative to traditional mail by sending and receiving electronic documents","o":[{"l":"A","t":"Videoconferencing"},{"l":"B","t":"Electronic commerce"},{"l":"C","t":"Texting"},{"l":"D","t":"E-mail"}],"a":"D","src":"COMPUTER MCQ ( ANS ).docx","type":"mcq","id":11,"sec":"Computer"},{"q":"www.mtv.com is a ………","o":[{"l":"A","t":"Domain"},{"l":"B","t":"Protocol"},{"l":"C","t":"Provider"},{"l":"D","t":"No answer"}],"a":"A","src":"COMPUTER MCQ ( ANS ).docx","type":"mcq","id":12,"sec":"Computer"},{"q":"http is a …………..","o":[{"l":"A","t":"Domain"},{"l":"B","t":"Protocol"},{"l":"C","t":"Provider"},{"l":"D","t":"No answer"}],"a":"B","src":"COMPUTER MCQ ( ANS ).docx","type":"mcq","id":13,"sec":"Computer"},{"q":"The most popular microblogging is……….","o":[{"l":"A","t":"Facebook"},{"l":"B","t":"Google+"},{"l":"C","t":"LinkedIn"},{"l":"D","t":"twitter"}],"a":"D","src":"COMPUTER MCQ ( ANS ).docx","type":"mcq","id":14,"sec":"Computer"},{"q":"Which one of the following is searching tools?","o":[{"l":"A","t":"Bing"},{"l":"B","t":"Google"},{"l":"C","t":"Yahoo"},{"l":"D","t":"All of them"}],"a":"D","src":"COMPUTER MCQ ( ANS ).docx","type":"mcq","id":15,"sec":"Computer"}]}]};
+const $ = (id) => document.getElementById(id);
+const els = { home: $('home'), setup: $('setup'), quiz: $('quiz'), result: $('result'), review: $('review') };
+let state = null;
+
+function isMeq(q){ return q && q.type === 'meq'; }
+function isCorrect(q, a){ if (!a) return false; return isMeq(q) ? !!a.correct : a.picked === q.a; }
+function show(section){
+  ['home','setup','quiz','result','review'].forEach(id => els[id].classList.toggle('hidden', id !== section));
+  window.scrollTo({top:0});
+}
+function esc(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function getModules(){ return QUIZ_DATA.modules; }
+function getModule(id){ return getModules().find(m => m.id === id); }
+function storeKey(k){ return 'medquiz_v2_' + k; }
+function loadJSON(k, def){ try{ return JSON.parse(localStorage.getItem(storeKey(k))) ?? def; }catch(e){ return def; } }
+function saveJSON(k, v){ try{ localStorage.setItem(storeKey(k), JSON.stringify(v)); }catch(e){} }
+function moduleCounts(m){
+  let mcq = 0, meq = 0, ospe = 0;
+  m.questions.forEach(q => { if (isMeq(q)) meq++; else if (q.ospe) ospe++; else mcq++; });
+  return {mcq, meq, ospe, total: m.questions.length};
+}
+function countText(m){
+  const c = moduleCounts(m);
+  const parts = [];
+  if (c.mcq) parts.push(c.mcq + ' MCQ');
+  if (c.meq) parts.push(c.meq + ' مقالي');
+  if (c.ospe) parts.push(c.ospe + ' OSPE');
+  return c.total + ' سؤال (' + (parts.length ? parts.join(' + ') : '0') + ')';
+}
+
+/* ---------- IMPORTANCE (high-yield rules from exam focus analysis) ---------- */
+const IMP_RULES = {
+  blood: [
+    [3, /hemophil|von willebrand|coagulat|clotting|factor\s+(viii|ix|xi)|thromboplastin|\bptt?\b|\binr\b|fibrin|warfarin|heparin/i],
+    [3, /thalass|sickle|g6pd|glucose.?6|hemolytic|haemolytic|spherocyt|hba|hbf|hbs|mutation|deletion|frameshift|missense|nonsense|splice/i],
+    [3, /malaria|plasmodium|falciparum|vivax|anopheles|sporozoit|merozoit|hookworm|ancylostom|trichuris|ascaris|strongyloid|echinococc|schistosom|leishman|wuchereria|bancrofti|filaria|worm/i],
+    [3, /tonsil|palatine|lymph node|lymphatic|thoracic duct|spleen|thymus|drain/i],
+    [3, /iron defic|ferritin|transferrin|microcytic|hypochromic|heme synthesis|porphyr/i],
+    [2, /anemia|anaemia|hemoglobin|haemoglobin|blood group|transfusion|\brh\b|infect|immun|antibod|antigen|vaccin|fever|hiv|hepatitis|drug|treatment|therapy|dose/i]
+  ],
+  resp: [
+    [3, /pneumonia|pneumococc|streptococc|staphylococc|klebsiella|mycoplasma|legionella|haemophil|influenza|covid|viral/i],
+    [3, /\btb\b|tubercul|mycobacter|rifamp|isoniazid|anti-tb|mantoux|\bppd\b|sputum|ziehl|caseous|granuloma|\bbcg\b/i],
+    [3, /emphysema|copd|asthma|bronchitis|chronic obstruct|smok|elastase|alpha.?1|bronchiectasis/i],
+    [3, /larynx|vocal cord|trachea|bronchi\b|bronchial|bronchus|pleura|mediastin|diaphragm|thoracic wall|intercostal|nasal cavity|pharynx|paranasal|frontal sinus|maxillary sinus|hilum|fissure|(upper|lower|middle) lobe|\bribs?\b|sternum|\bnose\b/i],
+    [2, /histolog|epitheli|ciliated|goblet|type i\b|type ii\b|pneumocyte|surfactant|macrophage|oxygen|\bco2\b|spirom|\bfev|compliance|ventilat|diffusion|tumor|tumour|cancer|carcinoma|necrosis|apoptosis|biopsy|inflammat|fibrosis|drug|inhaler|salbutamol|steroid|theophylline|montelukast|antibiotic|mutation|gene|enzyme|deficiency|embryo|branchial|pouch|cleft|fetal|neonat/i]
+  ],
+  cardiac: [[3, /./]]
+};
+const _impCache = {};
+function importance(modId, q){
+  const k = modId + ':' + q.id;
+  if (_impCache[k] != null) return _impCache[k];
+  const text = (q.q || '') + ' ' + (q.sec || '') + ' ' + (q.src || '');
+  let best = 1;
+  (IMP_RULES[modId] || []).forEach(r => { if (r[1].test(text) && r[0] > best) best = r[0]; });
+  if (isMeq(q) && best < 3) best++;
+  _impCache[k] = best;
+  return best;
+}
+
+/* ---------- SPACED REPETITION ---------- */
+function qKey(modId, q){ return modId + ':' + q.id; }
+function srsAll(){ return loadJSON('srs', {}); }
+function srsGrade(modId, q, good){
+  const all = srsAll();
+  const k = qKey(modId, q);
+  const now = Date.now();
+  const c = all[k] || {e: 2.5, i: 0, r: 0, l: 0};
+  if (!good){
+    c.l++; c.r = 0;
+    c.e = Math.max(1.3, Math.round((c.e - 0.2) * 100) / 100);
+    c.i = 0;
+    c.d = now + 10 * 60 * 1000;
+  } else {
+    c.r++;
+    c.e = Math.min(3, Math.round((c.e + 0.05) * 100) / 100);
+    c.i = c.i === 0 ? 1 : c.i === 1 ? 3 : Math.round(c.i * c.e);
+    c.d = now + c.i * 86400000;
+  }
+  c.last = now;
+  all[k] = c;
+  saveJSON('srs', all);
+  return c;
+}
+function nextReviewText(c){
+  if (c.i === 0) return '⏰ التكرار المتباعد: هنراجعها تاني بعد 10 دقايق';
+  if (c.i === 1) return '⏰ التكرار المتباعد: هنراجعها تاني بكرة';
+  return '⏰ التكرار المتباعد: هنراجعها تاني بعد ' + c.i + (c.i >= 11 ? ' يوم' : ' أيام');
+}
+function srsStats(modId){
+  const all = srsAll();
+  const now = Date.now();
+  let due = 0, learned = 0, mastered = 0, fresh = 0;
+  getModule(modId).questions.forEach(q => {
+    const c = all[qKey(modId, q)];
+    if (!c){ fresh++; return; }
+    learned++;
+    if (c.d <= now) due++;
+    if (c.i >= 7) mastered++;
+  });
+  return {due, learned, mastered, fresh, total: getModule(modId).questions.length};
+}
+function modIdOf(q){
+  for (const m of getModules()){ if (m.questions.indexOf(q) !== -1) return m.id; }
+  return null;
+}
+
+function renderHome(){
+  let total = 0;
+  const grid = $('moduleGrid');
+  grid.innerHTML = '';
+  getModules().forEach(m => {
+    total += m.questions.length;
+    const best = loadJSON('best_' + m.id, null);
+    const card = document.createElement('div');
+    card.className = 'card mod-card';
+    card.innerHTML = `
+      <div class="mod-head"><span class="mod-icon">${m.icon}</span><div class="mod-name">${esc(m.name)}</div></div>
+      <div class="mod-meta">${esc(countText(m))}${best ? ' • أفضل نتيجة: ' + best.pct + '%' : ''}</div>
+      <div class="row" style="margin-top:6px">
+        <button class="btn primary" data-act="start">ابدأ الاختبار</button>
+        <button class="btn soft" data-act="review">مراجعة</button>
+        <a class="btn soft dl" data-act="dl" href="download/${m.id}.html" download="${m.id}-quiz.html" title="تحميل الموديول كملف يشتغل من غير إنترنت">⬇ تحميل</a>
+      </div>`;
+    card.addEventListener('click', (e) => {
+      const act = e.target && e.target.dataset ? e.target.dataset.act : null;
+      if (act === 'review') openReview(m.id);
+      else if (act === 'start') openSetup(m.id);
+    });
+    grid.appendChild(card);
+  });
+  const mcq = getModules().reduce((n, m) => n + moduleCounts(m).mcq, 0);
+  const meq = getModules().reduce((n, m) => n + moduleCounts(m).meq, 0);
+  const ospe = getModules().reduce((n, m) => n + moduleCounts(m).ospe, 0);
+  $('totalBadge').textContent = total + ' سؤال (' + mcq + ' MCQ + ' + meq + ' مقالي' + (ospe ? ' + ' + ospe + ' OSPE' : '') + ')';
+  renderSrPanel();
+}
+
+function renderSrPanel(){
+  let totalDue = 0, totalMastered = 0, total = 0, totalFresh = 0;
+  const rows = $('srMods');
+  rows.innerHTML = '';
+  getModules().forEach(m => {
+    const st = srsStats(m.id);
+    totalDue += st.due; totalMastered += st.mastered; total += st.total; totalFresh += st.fresh;
+    const row = document.createElement('div');
+    row.className = 'sr-row';
+    row.innerHTML = '<div><b>' + m.icon + ' ' + esc(m.name) + '</b><div class="mod-meta">مستحق اليوم: ' + st.due
+      + ' • متقن: ' + st.mastered + ' من ' + st.total + ' • لسه جديد: ' + st.fresh + '</div></div>';
+    const b = document.createElement('button');
+    b.className = 'btn soft';
+    b.textContent = '🎯 ابدأ مراجعة اليوم';
+    b.disabled = (st.due + st.fresh) === 0;
+    b.addEventListener('click', () => startDaily(m.id));
+    row.appendChild(b);
+    rows.appendChild(row);
+  });
+  $('srSummary').textContent = 'مستحق اليوم: ' + totalDue + ' سؤال • متقن: ' + totalMastered + ' من ' + total + ' • لسه ما ذاكرتهوش: '
+    + totalFresh + ' — تجاوب صح: السؤال يرجع لك بعد وقت أطول. تغلط: يرجع لك بسرعة.';
+  $('srStartAll').disabled = (totalDue + totalFresh) === 0;
+}
+
+function startDaily(modId){
+  const limit = 15;
+  const all = srsAll();
+  const now = Date.now();
+  const mods = modId ? [getModule(modId)] : getModules();
+  const due = [];
+  mods.forEach(m => m.questions.forEach(q => {
+    const c = all[qKey(m.id, q)];
+    if (c && c.d <= now) due.push({q, modId: m.id, due: c.d});
+  }));
+  due.sort((a, b) => a.due - b.due);
+  const items = due.slice(0, limit);
+  if (items.length < limit){
+    const need = limit - items.length;
+    if (modId){
+      const pool = shuffle(getModule(modId).questions.filter(q => !all[qKey(modId, q)]));
+      pool.sort((a, b) => importance(modId, b) - importance(modId, a));
+      pool.slice(0, need).forEach(q => items.push({q, modId}));
+    } else {
+      const queues = getModules().map(m => {
+        const arr = shuffle(m.questions.filter(q => !all[qKey(m.id, q)]));
+        arr.sort((a, b) => importance(m.id, b) - importance(m.id, a));
+        return arr.slice(0, 10).map(q => ({q, modId: m.id}));
+      });
+      let guard = 0;
+      while (items.length < limit && guard < 50){
+        let added = false;
+        queues.forEach(qd => { if (qd.length && items.length < limit){ items.push(qd.shift()); added = true; } });
+        if (!added) break;
+        guard++;
+      }
+    }
+  }
+  if (!items.length) return;
+  launchSession(items, { modId: modId || items[0].modId, modName: modId ? getModule(modId).name : 'مراجعة اليوم', recall: true, mode: 'daily' });
+}
+$('srStartAll').addEventListener('click', () => startDaily(null));
+
+/* ---------- SETUP ---------- */
+let setupMod = null;
+function openSetup(modId){
+  setupMod = getModule(modId);
+  $('setupTitle').textContent = setupMod.icon + ' ' + setupMod.name;
+  $('setupMeta').textContent = countText(setupMod);
+  const counts = {};
+  setupMod.questions.forEach(q => counts[q.sec] = (counts[q.sec] || 0) + 1);
+  const secs = Object.keys(counts).sort((a,b) => counts[b] - counts[a]);
+  const chips = $('sectionChips');
+  chips.innerHTML = '';
+  secs.forEach(s => {
+    const b = document.createElement('button');
+    b.className = 'chip on';
+    b.dataset.sec = s;
+    b.textContent = s + ' (' + counts[s] + ')';
+    b.addEventListener('click', () => { b.classList.toggle('on'); updatePickInfo(); });
+    chips.appendChild(b);
+  });
+  const seg = $('countSeg');
+  seg.innerHTML = '';
+  const opts = [10, 20, 50, 'all'];
+  const def = setupMod.questions.length > 20 ? 20 : 'all';
+  opts.forEach(o => {
+    const b = document.createElement('button');
+    b.className = 'chip' + (String(o) === String(def) ? ' on' : '');
+    b.dataset.count = o;
+    b.textContent = o === 'all' ? 'الكل' : o + ' سؤال';
+    b.addEventListener('click', () => { seg.querySelectorAll('.chip').forEach(x => x.classList.remove('on')); b.classList.add('on'); updatePickInfo(); });
+    seg.appendChild(b);
+  });
+  $('shuffleChk').checked = true;
+  $('onlyMcqChk').checked = false;
+  const fseg = $('focusSeg');
+  fseg.innerHTML = '';
+  [['all', 'كل الأسئلة'], ['first', '⭐ الأهم أولاً'], ['only', '⭐ الأهم فقط']].forEach(pair => {
+    const b = document.createElement('button');
+    b.className = 'chip' + (pair[0] === 'first' ? ' on' : '');
+    b.dataset.focus = pair[0];
+    b.textContent = pair[1];
+    b.addEventListener('click', () => {
+      fseg.querySelectorAll('.chip').forEach(x => x.classList.remove('on'));
+      b.classList.add('on');
+      updatePickInfo();
+    });
+    fseg.appendChild(b);
+  });
+  $('recallChk').checked = true;
+  updatePickInfo();
+  show('setup');
+}
+$('onlyMcqChk').addEventListener('change', updatePickInfo);
+$('recallChk').addEventListener('change', updatePickInfo);
+function currentFocus(){
+  const b = document.querySelector('#focusSeg .chip.on');
+  return b ? b.dataset.focus : 'first';
+}
+function focusedPool(){
+  let pool = pickedQuestions();
+  if (currentFocus() === 'only'){
+    const imp = pool.filter(q => importance(setupMod.id, q) >= 3);
+    if (imp.length) pool = imp;
+  }
+  return pool;
+}
+function selectedSecs(){
+  return Array.from(document.querySelectorAll('#sectionChips .chip.on')).map(b => b.dataset.sec);
+}
+function pickedQuestions(){
+  const secs = selectedSecs();
+  let pool = setupMod.questions.filter(q => secs.includes(q.sec));
+  if ($('onlyMcqChk').checked) pool = pool.filter(q => !isMeq(q));
+  return pool;
+}
+function currentCountChoice(){
+  const b = document.querySelector('#countSeg .chip.on');
+  return b ? b.dataset.count : 'all';
+}
+function updatePickInfo(){
+  const pool = focusedPool();
+  const choice = currentCountChoice();
+  const n = choice === 'all' ? pool.length : Math.min(parseInt(choice, 10), pool.length);
+  $('startBtn').disabled = pool.length === 0;
+  $('reviewBtn').disabled = pool.length === 0;
+  const meq = pool.filter(isMeq).length;
+  const ospeN = pool.filter(q => q.ospe && !isMeq(q)).length;
+  const parts = [];
+  if (meq) parts.push(meq + ' مقالي');
+  if (ospeN) parts.push(ospeN + ' OSPE بالصور');
+  const impN = setupMod ? pool.filter(q => importance(setupMod.id, q) >= 3).length : 0;
+  $('pickInfo').textContent = pool.length === 0 ? 'اختر قسماً واحداً على الأقل.'
+    : 'متاح ' + pool.length + ' سؤال' + (parts.length ? ' (منهم ' + parts.join(' + ') + ')' : '') + ' — منهم ⭐ ' + impN + ' سؤال مهم — سيظهر في الاختبار ' + n + ' سؤال.';
+}
+function shuffle(a){ const x = a.slice(); for(let i=x.length-1;i>0;i--){ const j = Math.floor(Math.random()*(i+1)); [x[i],x[j]]=[x[j],x[i]]; } return x; }
+
+function launchSession(items, opts){
+  state = {
+    modId: opts.modId || items[0].modId,
+    modName: opts.modName || '',
+    questions: items.map(x => x.q),
+    qMods: items.map(x => x.modId),
+    idx: 0,
+    answers: new Array(items.length).fill(null),
+    locked: false,
+    recall: !!opts.recall,
+    recallOpen: false,
+    recallText: '',
+    mode: opts.mode || 'quiz'
+  };
+  show('quiz');
+  renderQuestion();
+}
+function curModId(i){ return state.qMods ? state.qMods[i == null ? state.idx : i] : state.modId; }
+function startQuiz(){
+  const focus = currentFocus();
+  const pool = focusedPool();
+  if (!pool.length) return;
+  const choice = currentCountChoice();
+  const limit = (choice === 'all' || parseInt(choice, 10) >= pool.length) ? pool.length : parseInt(choice, 10);
+  const shuffleOn = $('shuffleChk').checked;
+  let qs = shuffleOn ? shuffle(pool) : pool.slice();
+  if (focus !== 'all'){
+    qs.sort((a, b) => importance(setupMod.id, b) - importance(setupMod.id, a));
+  }
+  qs = qs.slice(0, limit);
+  launchSession(qs.map(q => ({q, modId: setupMod.id})), { modId: setupMod.id, modName: setupMod.name, recall: $('recallChk').checked, mode: 'quiz' });
+}
+$('setupBack').addEventListener('click', () => { show('home'); renderHome(); });
+$('allSecsBtn').addEventListener('click', () => { document.querySelectorAll('#sectionChips .chip').forEach(b => b.classList.add('on')); updatePickInfo(); });
+$('noSecsBtn').addEventListener('click', () => { document.querySelectorAll('#sectionChips .chip').forEach(b => b.classList.remove('on')); updatePickInfo(); });
+$('startBtn').addEventListener('click', startQuiz);
+
+/* ---------- QUIZ ---------- */
+function scoreNow(){
+  return state.answers.reduce((n, a, i) => n + (isCorrect(state.questions[i], a) ? 1 : 0), 0);
+}
+function renderQuestion(){
+  const q = state.questions[state.idx];
+  const mid = curModId();
+  const imp = importance(mid, q);
+  state.locked = false;
+  state.recallOpen = false;
+  state.recallText = '';
+  $('qCounter').textContent = 'سؤال ' + (state.idx + 1) + ' من ' + state.questions.length;
+  $('qProgress').value = Math.round((state.idx / state.questions.length) * 100);
+  $('scoreBadge').textContent = '✔ ' + scoreNow() + ' صحيح';
+  $('qTags').innerHTML = '<span class="tag' + ((isMeq(q) || q.ospe) ? ' meq' : '') + '">' + (isMeq(q) ? 'سؤال مقالي MEQ' : (q.ospe ? 'محطة OSPE بالصورة' : 'اختيار من متعدد')) + '</span>'
+    + (imp >= 3 ? ' <span class="tag imp">⭐ سؤال مهم</span>' : '')
+    + ' <span class="tag">' + esc(q.sec) + (q.src ? ' • ' + esc(q.src) : '') + '</span>';
+  $('qText').textContent = q.q;
+  const qi = $('qImg');
+  if (qi){ if (q.img){ qi.src = q.img; qi.classList.remove('hidden'); } else { qi.classList.add('hidden'); qi.removeAttribute('src'); } }
+  const box = $('qOpts');
+  box.innerHTML = '';
+  const fb = $('qFb');
+  fb.className = 'fb hidden';
+  fb.innerHTML = '';
+  $('nextBtn').classList.add('hidden');
+  $('nextBtn').textContent = state.idx === state.questions.length - 1 ? 'عرض النتيجة 🏁' : 'السؤال التالي ⬅';
+
+  if (isMeq(q)){
+    box.className = 'meq-reveal';
+    const rb = document.createElement('button');
+    rb.className = 'reveal-btn';
+    rb.textContent = '🔎 اعرض نموذج الإجابة';
+    const ansBox = document.createElement('div');
+    ansBox.className = 'hidden';
+    ansBox.innerHTML = '<div class="model-answer"><div class="model-title">نموذج الإجابة</div>' + esc(q.ans) + '</div>'
+      + '<div class="selfgrade"><div class="hint">قيّم إجابتك بنفسك بعد ما تقارنها بالنموذج:</div>'
+      + '<button class="btn good" data-g="1">✅ عرفت أجاوب</button><button class="btn bad" data-g="0">❌ محتاج مراجعة</button></div>';
+    rb.addEventListener('click', () => { rb.classList.add('hidden'); ansBox.classList.remove('hidden'); });
+    ansBox.querySelectorAll('[data-g]').forEach(btn => btn.addEventListener('click', () => selfGrade(btn.dataset.g === '1', ansBox)));
+    box.appendChild(rb);
+    box.appendChild(ansBox);
+    return;
+  }
+
+  box.className = 'opts';
+  if (state.recall){
+    const rb = document.createElement('div');
+    rb.className = 'recall-box';
+    rb.innerHTML = '<div class="recall-hint">🧠 استرجاع نشط: فكّر في الإجابة أو اكتبها هنا قبل ما تشوف الاختيارات.</div>'
+      + '<textarea class="recall-area" id="recallInput" rows="2" placeholder="إجابتك (اختياري)..."></textarea>'
+      + '<button class="btn soft" id="recallShowBtn">اعرض الاختيارات ⬇</button>';
+    box.appendChild(rb);
+    rb.querySelector('#recallShowBtn').addEventListener('click', () => {
+      state.recallText = rb.querySelector('#recallInput').value || '';
+      state.recallOpen = true;
+      box.innerHTML = '';
+      renderOptions(q, box);
+    });
+    return;
+  }
+  state.recallOpen = true;
+  renderOptions(q, box);
+}
+function renderOptions(q, box){
+  box.className = 'opts';
+  q.o.forEach((o) => {
+    const b = document.createElement('button');
+    b.className = 'opt';
+    b.dataset.letter = o.l;
+    b.innerHTML = '<span class="let">' + esc(o.l) + '</span><span class="txt">' + esc(o.t) + '</span>';
+    b.addEventListener('click', () => pickOption(o.l));
+    box.appendChild(b);
+  });
+}
+function selfGrade(good, ansBox){
+  if (state.locked) return;
+  state.locked = true;
+  const q = state.questions[state.idx];
+  state.answers[state.idx] = { picked: 'self', correct: good };
+  const c = srsGrade(curModId(), q, good);
+  ansBox.querySelectorAll('[data-g]').forEach(b => b.disabled = true);
+  const fb = $('qFb');
+  fb.className = 'fb ' + (good ? 'ok' : 'bad');
+  fb.innerHTML = (good ? '<b>✅ تمام! قارن إجابتك بالنموذج وكمّل.</b>' : '<b>📖 راجع نموذج الإجابة كويس، وارجع له في المراجعة.</b>')
+    + '<div class="srs-next">' + nextReviewText(c) + '</div>';
+  $('scoreBadge').textContent = '✔ ' + scoreNow() + ' صحيح';
+  $('nextBtn').classList.remove('hidden');
+  $('nextBtn').focus({preventScroll:true});
+}
+function pickOption(letter){
+  if (state.locked || isMeq(state.questions[state.idx])) return;
+  if (state.recall && !state.recallOpen) return;
+  state.locked = true;
+  const q = state.questions[state.idx];
+  const correct = letter === q.a;
+  state.answers[state.idx] = { picked: letter, correct, recallText: state.recallText || '' };
+  const c = srsGrade(curModId(), q, correct);
+  const buttons = document.querySelectorAll('#qOpts .opt');
+  buttons.forEach(b => {
+    b.classList.add('locked');
+    if (b.dataset.letter === q.a) b.classList.add('correct');
+    if (b.dataset.letter === letter && !correct) b.classList.add('wrong');
+  });
+  const correctOpt = q.o.find(o => o.l === q.a);
+  const fb = $('qFb');
+  fb.className = 'fb ' + (correct ? 'ok' : 'bad');
+  let html = correct ? '<b>✅ إجابة صحيحة</b>' : '<b>❌ إجابة خاطئة</b> — الإجابة الصحيحة: <b>' + esc(q.a) + ') ' + esc(correctOpt ? correctOpt.t : '') + '</b>';
+  if (q.e) html += '<div class="expl"><b>الشرح:</b> ' + esc(q.e) + '</div>';
+  html += '<div class="srs-next">' + nextReviewText(c) + '</div>';
+  fb.innerHTML = html;
+  $('scoreBadge').textContent = '✔ ' + scoreNow() + ' صحيح';
+  $('nextBtn').classList.remove('hidden');
+  $('nextBtn').focus({preventScroll:true});
+}
+function nextQuestion(){
+  if (!state.locked) return;
+  if (state.idx === state.questions.length - 1){ finishQuiz(); return; }
+  state.idx++;
+  renderQuestion();
+  window.scrollTo({top:0});
+}
+$('nextBtn').addEventListener('click', nextQuestion);
+document.addEventListener('keydown', (e) => {
+  if (els.quiz.classList.contains('hidden')) return;
+  if (e.key === 'Enter' && state && state.locked){ e.preventDefault(); nextQuestion(); return; }
+  const n = parseInt(e.key, 10);
+  if (n >= 1 && n <= 9 && state && !state.locked && !isMeq(state.questions[state.idx]) && state.recallOpen){
+    const q = state.questions[state.idx];
+    if (q.o[n-1]) pickOption(q.o[n-1].l);
+  }
+});
+$('quitBtn').addEventListener('click', () => {
+  if (confirm('هل تريد الخروج من الاختبار؟')) { state = null; show('home'); renderHome(); }
+});
+
+/* ---------- RESULT ---------- */
+function finishQuiz(){
+  $('qProgress').value = 100;
+  const total = state.questions.length;
+  const right = scoreNow();
+  const pct = Math.round((right / total) * 100);
+  $('resScore').textContent = pct + '%';
+  let msg = 'شد حيلك في المذاكرة 💪';
+  if (pct >= 90) msg = 'ممتاز جداً! 🏆';
+  else if (pct >= 75) msg = 'نتيجة حلوة جداً 👏';
+  else if (pct >= 50) msg = 'كويس، كمّل مراجعة 📖';
+  $('resSub').textContent = 'إجابات صحيحة: ' + right + ' من ' + total + ' — ' + msg;
+  const singleMod = !state.qMods || state.qMods.every(x => x === state.modId);
+  if (singleMod){
+    const prev = loadJSON('best_' + state.modId, null);
+    if (!prev || pct > prev.pct) saveJSON('best_' + state.modId, {pct, date: Date.now()});
+  }
+  saveJSON('lastResult', {modId: state.modId, pct, right, total, date: Date.now()});
+  let dueNow = 0;
+  getModules().forEach(m => { dueNow += srsStats(m.id).due; });
+  $('resSrs').textContent = '📅 التكرار المتباعد شغال: اللي غلطت فيه هيرجع لك قريب، واللي عرفت إجابته هيرجع بعد فترة أطول. مستحق اليوم دلوقتي: ' + dueNow + ' سؤال.';
+  const wl = $('wrongList');
+  wl.innerHTML = '';
+  const wrong = state.questions.map((q, i) => ({q, a: state.answers[i]})).filter(x => !isCorrect(x.q, x.a));
+  const h = document.createElement('div');
+  h.className = 'card';
+  h.style.marginTop = '14px';
+  if (wrong.length){
+    h.innerHTML = '<b>مراجعة الأخطاء (' + wrong.length + ')</b>';
+    wl.appendChild(h);
+    wrong.forEach(x => wl.appendChild(reviewItem(x.q, x.a)));
+  } else {
+    h.innerHTML = '<b>🎉 مفيش أخطاء — كل الإجابات صحيحة!</b>';
+    wl.appendChild(h);
+  }
+  show('result');
+}
+function reviewItem(q, a){
+  const div = document.createElement('div');
+  div.className = 'review-item';
+  const rmid = modIdOf(q);
+  const rimp = rmid ? importance(rmid, q) : 1;
+  let html = (rimp >= 3 ? '<div><span class="pill ok">⭐ سؤال مهم</span></div>' : '') + '<div class="rq">' + esc(q.q) + '</div>';
+  if (a && a.recallText) html += '<div><span class="pill ok">إجابتك المكتوبة: ' + esc(a.recallText) + '</span></div>';
+  if (isMeq(q)){
+    if (a) html += '<div><span class="pill ' + (a.correct ? 'ok' : 'bad') + '">تقييمك: ' + (a.correct ? 'عرفت أجاوب ✅' : 'محتاج مراجعة ❌') + '</span></div>';
+    else html += '<div><span class="pill bad">لم تحل هذا السؤال</span></div>';
+    html += '<div class="model-answer" style="margin-top:8px"><div class="model-title">نموذج الإجابة</div>' + esc(q.ans) + '</div>';
+  } else {
+    const correctOpt = q.o.find(o => o.l === q.a);
+    html += '<div><span class="pill ok">الإجابة الصحيحة: ' + esc(q.a) + ') ' + esc(correctOpt ? correctOpt.t : '') + '</span></div>';
+    if (a && a.picked !== q.a){
+      const p = q.o.find(o => o.l === a.picked);
+      html += '<div><span class="pill bad">إجابتك: ' + esc(a.picked) + ') ' + esc(p ? p.t : '') + '</span></div>';
+    } else if (!a){
+      html += '<div><span class="pill bad">لم تجب على هذا السؤال</span></div>';
+    }
+    if (q.e) html += '<div class="expl" style="color:#475569;font-size:.9rem;margin-top:6px"><b>الشرح:</b> ' + esc(q.e) + '</div>';
+  }
+  div.innerHTML = html;
+  return div;
+}
+$('wrongToggle').addEventListener('click', () => { $('wrongList').scrollIntoView({behavior:'smooth'}); });
+$('homeBtn').addEventListener('click', () => { state = null; show('home'); renderHome(); });
+$('retryBtn').addEventListener('click', () => {
+  if (!state) { show('home'); renderHome(); return; }
+  const items = state.questions.map((q, i) => ({q, modId: curModId(i)}));
+  launchSession(shuffle(items), { modId: state.modId, modName: state.modName, recall: state.recall, mode: state.mode });
+});
+
+/* ---------- REVIEW MODE ---------- */
+function openReview(modId){
+  const m = getModule(modId);
+  $('reviewTitle').textContent = m.icon + ' ' + m.name + ' — ' + countText(m);
+  const list = $('reviewList');
+  list.innerHTML = '';
+  m.questions.forEach((q, i) => {
+    const d = document.createElement('details');
+    d.className = 'rev';
+    let html = '<summary>' + (i + 1) + '. ' + (importance(m.id, q) >= 3 ? '⭐ ' : '') + esc(q.q) + '</summary>';
+    if (q.img) html += '<img class="q-img small" src="' + esc(q.img) + '" alt="صورة السؤال">';
+    if (isMeq(q)){
+      html += '<div class="model-answer" style="margin-top:10px"><div class="model-title">نموذج الإجابة</div>' + esc(q.ans) + '</div>';
+    } else {
+      const correctOpt = q.o.find(o => o.l === q.a);
+      html += '<div style="margin-top:10px">';
+      q.o.forEach(o => {
+        const cls = o.l === q.a ? ' style="color:#15803d;font-weight:700"' : '';
+        html += '<div' + cls + '>' + esc(o.l) + ') ' + esc(o.t) + (o.l === q.a ? ' ✅' : '') + '</div>';
+      });
+      html += '</div>';
+      if (q.e) html += '<div class="expl" style="margin-top:8px;color:#475569;font-size:.9rem"><b>الشرح:</b> ' + esc(q.e) + '</div>';
+    }
+    html += '<div class="mod-meta" style="margin-top:8px">' + esc(q.sec) + (q.src ? ' • ' + esc(q.src) : '') + '</div>';
+    d.innerHTML = html;
+    list.appendChild(d);
+  });
+  show('review');
+}
+$('reviewBack').addEventListener('click', () => { show('home'); renderHome(); });
+$('reviewBtn').addEventListener('click', () => { if (setupMod) openReview(setupMod.id); });
+
+renderHome();
+
+/* ---------- PWA: install button + offline cache ---------- */
+let installEvt = null;
+const installBtn = $('installBtn');
+window.addEventListener('beforeinstallprompt', (ev) => {
+  ev.preventDefault(); installEvt = ev;
+  if (installBtn) installBtn.classList.remove('hidden');
+});
+if (installBtn) installBtn.addEventListener('click', async () => {
+  if (!installEvt) return;
+  installEvt.prompt();
+  try { await installEvt.userChoice; } catch(e){}
+  installEvt = null;
+  installBtn.classList.add('hidden');
+});
+window.addEventListener('appinstalled', () => { if (installBtn) installBtn.classList.add('hidden'); });
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}); });
+}
+</script>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"edd0c47c6a254954a191049eb4eb9b16","r":1,"spa":2}' crossorigin="anonymous"></script>
+</body>
+</html>

@@ -82,9 +82,17 @@ service cloud.firestore {
       return isSupportStaff() || isAcademicManager() || isQBankManager();
     }
 
+    function isAccountActive() {
+      return isVerified() && (
+        isSuperAdmin()
+        || !exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountStatus == 'active'
+      );
+    }
+
     function hasActiveEntitlement(featureKey) {
       let entId = request.auth.uid + '_' + featureKey;
-      return isVerified()
+      return isAccountActive()
         && exists(/databases/$(database)/documents/entitlements/$(entId))
         && get(/databases/$(database)/documents/entitlements/$(entId)).data.status == 'active'
         && get(/databases/$(database)/documents/entitlements/$(entId)).data.validUntil > request.time;
@@ -424,7 +432,7 @@ service cloud.firestore {
           (request.auth.uid == userId && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'facultyId', 'cohortId', 'academicYear', 'studentCode', 'preferredLocale', 'updatedAt']))
           || (isPlatformAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['accountStatus', 'displayName', 'facultyId', 'cohortId', 'academicYear', 'updatedAt']))
         );
-      allow delete: if false;
+      allow delete: if isValidId(userId) && isSuperAdmin() && request.auth.uid != userId;
     }
 
     match /userRoles/{userId} {
@@ -435,7 +443,7 @@ service cloud.firestore {
         && incoming().uid == userId
         && incoming().assignedBy == request.auth.uid
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(userId) && isSuperAdmin();
+      allow delete: if isValidId(userId) && isSuperAdmin() && request.auth.uid != userId;
     }
 
     match /faculties/{facultyId} {
@@ -521,7 +529,7 @@ service cloud.firestore {
         && incoming().stableTaskKey == existing().stableTaskKey
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['isCompleted', 'updatedAt']);
-      allow delete: if false;
+      allow delete: if isValidId(progressId) && isSuperAdmin();
     }
 
     // Question Bank (Gated strictly by question_bank entitlement OR QBank manager)
@@ -575,14 +583,14 @@ service cloud.firestore {
           )
           || isPlatformAdmin()
         );
-      allow delete: if false;
+      allow delete: if isValidId(attemptId) && isSuperAdmin();
     }
 
     // Subscriptions, Entitlements & Payments (Price & ownership cross-checked!)
     match /subscriptions/{subscriptionId} {
       allow get: if isValidId(subscriptionId) && isSignedIn() && (isSupportStaff() || (resource != null && existing().userId == request.auth.uid));
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isSupportStaff());
-      allow create: if isValidId(subscriptionId) && isVerified()
+      allow create: if isValidId(subscriptionId) && isAccountActive()
         && isValidSubscription(incoming())
         && incoming().createdAt == request.time
         && exists(/databases/$(database)/documents/products/$(incoming().productId))
@@ -607,7 +615,7 @@ service cloud.firestore {
         && incoming().productId == existing().productId
         && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentStatus', 'activatedAt', 'expiresAt']);
-      allow delete: if false;
+      allow delete: if isValidId(subscriptionId) && isSuperAdmin();
     }
 
     match /entitlements/{entitlementId} {
@@ -621,7 +629,7 @@ service cloud.firestore {
         && isValidEntitlement(incoming())
         && entitlementId == incoming().userId + '_' + incoming().featureKey
         && incoming().grantedBy == request.auth.uid;
-      allow delete: if false;
+      allow delete: if isValidId(entitlementId) && isSuperAdmin();
     }
 
     match /payments/{paymentId} {
@@ -629,7 +637,7 @@ service cloud.firestore {
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isSupportStaff());
       // getAfter()/existsAfter() see the subscription both when it already exists
       // (two-step submit) and when it is created in the same batch as the payment.
-      allow create: if isValidId(paymentId) && isVerified()
+      allow create: if isValidId(paymentId) && isAccountActive()
         && isValidPayment(incoming())
         && incoming().userId == request.auth.uid
         && incoming().status == 'pending'
@@ -643,7 +651,7 @@ service cloud.firestore {
         && incoming().subscriptionId == existing().subscriptionId
         && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'verifiedBy', 'verifiedAt']);
-      allow delete: if false;
+      allow delete: if isValidId(paymentId) && isSuperAdmin();
     }
 
     match /paymentEvents/{eventId} {
@@ -677,7 +685,7 @@ service cloud.firestore {
           (existing().userId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'lastActivityAt', 'revokedReason']))
           || (isSupportStaff() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'revokedReason', 'lastActivityAt']))
         );
-      allow delete: if false;
+      allow delete: if isValidId(deviceId) && isSuperAdmin();
     }
 
     // Device transfer requests: one device asks, the currently active device answers.
@@ -773,7 +781,8 @@ service cloud.firestore {
         && isValidLoginEvent(incoming())
         && incoming().userId == request.auth.uid
         && incoming().createdAt == request.time;
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isValidId(eventId) && isSuperAdmin();
     }
 
     match /securityEvents/{eventId} {
@@ -789,7 +798,7 @@ service cloud.firestore {
         && incoming().userId == existing().userId
         && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly(['resolved', 'resolvedBy']);
-      allow delete: if false;
+      allow delete: if isValidId(eventId) && isSuperAdmin();
     }
 
     match /securityPolicy/{policyId} {

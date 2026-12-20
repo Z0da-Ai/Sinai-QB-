@@ -71,6 +71,7 @@ import type {
   EntitlementDoc,
   ExamConfig,
   Faculty,
+  FeatureKey,
   LoginEvent,
   ModuleItem,
   PaymentDoc,
@@ -100,6 +101,8 @@ function toMillis(value: unknown): number | null {
   }
   return null;
 }
+
+export const getTimestampMs = toMillis;
 
 type BatchOp = (batch: ReturnType<typeof writeBatch>) => void;
 
@@ -258,9 +261,13 @@ export function subscribeToActiveSession(
 
 export async function verifyAndRegisterDeviceSession(
   fbUser: FirebaseUser,
+  isOwnerRole = false,
 ): Promise<DeviceSessionCheckResult> {
   const uid = fbUser.uid;
   const email = fbUser.email ?? '';
+  const isOwnerAccount =
+    isOwnerRole ||
+    (fbUser.emailVerified && email.toLowerCase() === BOOTSTRAP_SUPER_ADMIN_EMAIL.toLowerCase());
   const rawToken = getOrCreateLocalDeviceToken();
   const deviceTokenHash = await hashDeviceToken(rawToken);
   const meta = detectDeviceMetadata();
@@ -376,7 +383,60 @@ export async function verifyAndRegisterDeviceSession(
     };
   }
 
-  // Case 3: Different device while another primary device is active!
+  // Case 3: Owner account is the ONLY account allowed to use multiple devices simultaneously.
+  // Register this device and log success WITHOUT overwriting activeSessions/{uid} so other owner devices stay active.
+  if (isOwnerAccount) {
+    const deviceRef = doc(db, 'registeredDevices', currentDeviceId);
+    let existingDeviceExists = false;
+    try {
+      const existingDeviceSnap = await getDoc(deviceRef);
+      existingDeviceExists = existingDeviceSnap.exists();
+    } catch {
+      existingDeviceExists = false;
+    }
+    const batch = writeBatch(db);
+    if (existingDeviceExists) {
+      batch.update(deviceRef, {
+        status: 'authorized',
+        lastActivityAt: serverTimestamp(),
+      });
+    } else {
+      batch.set(deviceRef, {
+        userId: uid,
+        deviceTokenHash,
+        deviceLabel: meta.deviceLabel,
+        deviceType: meta.deviceType,
+        osFamily: meta.osFamily,
+        browserFamily: meta.browserFamily,
+        status: 'authorized',
+        firstAuthorizedAt: serverTimestamp(),
+        lastActivityAt: serverTimestamp(),
+      });
+    }
+    batch.set(doc(db, 'loginEvents', generateOpaqueId('lgn')), {
+      userId: uid,
+      userEmail: email,
+      deviceId: currentDeviceId,
+      outcome: 'success',
+      riskScore: 5,
+      riskLevel: 'low',
+      reason: 'Owner multi-device access authorized',
+      createdAt: serverTimestamp(),
+    });
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `registeredDevices/${currentDeviceId}`);
+    }
+    return {
+      status: 'authorized',
+      deviceId: currentDeviceId,
+      sessionShortId: activeSession.sessionShortId,
+      riskLevel: 'low',
+    };
+  }
+
+  // Case 4: Different device while another primary device is active! (All non-owner accounts)
   let activeDeviceLabel = 'Another registered device';
   try {
     const oldDevSnap = await getDoc(doc(db, 'registeredDevices', activeSession.activeDeviceId));
@@ -781,9 +841,17 @@ const PRODUCT_SORT_ORDER: Record<string, number> = {
   prod_bundle_y2_s1_finals: 1,
   prod_qbank_res: 2,
   prod_qbank_bll: 3,
-  prod_plan_y2_s1: 4,
-  prod_plan_prep3_t1: 5,
-  prod_plan_prep3_lang_t1: 6,
+  prod_qbank_cvs: 4,
+  prod_plan_y2_s1: 5,
+  prod_bundle_y1_s1_all: 6,
+  prod_qbank_y1_bbs1: 7,
+  prod_qbank_y1_bbs2: 8,
+  prod_qbank_y1_pec: 9,
+  prod_qbank_y1_ic: 10,
+  prod_qbank_y1_computer: 11,
+  prod_qbank_y1_project: 12,
+  prod_plan_prep3_t1: 13,
+  prod_plan_prep3_lang_t1: 14,
 };
 
 export function getProductPlanId(product: { id: string; planId?: string }): string | null {
@@ -806,6 +874,22 @@ export function getProductModuleIds(product: { id: string; moduleIds?: string[] 
   if (product.id === 'prod_qbank_res') return ['mod_res'];
   if (product.id === 'prod_qbank_bll') return ['mod_bll'];
   if (product.id === 'prod_qbank_cvs') return ['mod_cvs'];
+  if (product.id === 'prod_qbank_y1_bbs1') return ['mod_y1_bbs1'];
+  if (product.id === 'prod_qbank_y1_bbs2') return ['mod_y1_bbs2'];
+  if (product.id === 'prod_qbank_y1_pec') return ['mod_y1_pec'];
+  if (product.id === 'prod_qbank_y1_ic') return ['mod_y1_ic'];
+  if (product.id === 'prod_qbank_y1_computer') return ['mod_y1_computer'];
+  if (product.id === 'prod_qbank_y1_project') return ['mod_y1_project'];
+  if (product.id === 'prod_bundle_y1_s1_all') {
+    return [
+      'mod_y1_bbs1',
+      'mod_y1_bbs2',
+      'mod_y1_pec',
+      'mod_y1_ic',
+      'mod_y1_computer',
+      'mod_y1_project',
+    ];
+  }
   if (
     product.id === 'prod_qbank_y2_s1_all' ||
     product.id === 'prod_bundle_y2_s1_finals' ||
@@ -837,7 +921,16 @@ export async function needsRealCatalogCleanup(): Promise<boolean> {
 
 export async function needsMedY2QBankProductsSync(): Promise<boolean> {
   try {
-    const snap = await getDoc(doc(db, 'meta', 'qbank_y2_s1_v2'));
+    const snap = await getDoc(doc(db, 'meta', 'qbank_y2_s1_v5'));
+    return !(snap.exists() && snap.data()?.synced === true);
+  } catch {
+    return false;
+  }
+}
+
+export async function needsMedY1QBankProductsSync(): Promise<boolean> {
+  try {
+    const snap = await getDoc(doc(db, 'meta', 'qbank_y1_s1_v1'));
     return !(snap.exists() && snap.data()?.synced === true);
   } catch {
     return false;
@@ -1002,7 +1095,7 @@ export async function seedInitialCatalog(actorUid: string, actorEmail: string): 
     }),
   );
   ops.push((batch) =>
-    batch.set(doc(db, 'meta', 'qbank_y2_s1_v2'), {
+    batch.set(doc(db, 'meta', 'qbank_y2_s1_v3'), {
       synced: true,
       syncedBy: actorUid,
       syncedAt: serverTimestamp(),
@@ -1122,7 +1215,7 @@ export async function syncRealCatalogOnly(
       }),
     );
     ops.push((batch) =>
-      batch.set(doc(db, 'meta', 'qbank_y2_s1_v2'), {
+      batch.set(doc(db, 'meta', 'qbank_y2_s1_v3'), {
         synced: true,
         syncedBy: actorUid,
         syncedAt: serverTimestamp(),
@@ -1147,7 +1240,7 @@ export async function syncRealCatalogOnly(
 }
 
 /**
- * Upserts the Arish Medicine Y2 S1 single QBank modules (RES 50, BLL 50) &
+ * Upserts the Arish Medicine Y2 S1 single QBank modules (RES 50, BLL 50, CVS 50) &
  * Full Finals Bundle (150 EGP) and deactivates the retired 120 EGP package.
  */
 export async function syncMedY2QBankProducts(
@@ -1158,6 +1251,7 @@ export async function syncMedY2QBankProducts(
     'prod_bundle_y2_s1_finals',
     'prod_qbank_res',
     'prod_qbank_bll',
+    'prod_qbank_cvs',
   ]);
   const ops: BatchOp[] = [];
   for (const p of SEED_PRODUCTS) {
@@ -1172,7 +1266,7 @@ export async function syncMedY2QBankProducts(
     );
   }
   ops.push((batch) =>
-    batch.set(doc(db, 'meta', 'qbank_y2_s1_v2'), {
+    batch.set(doc(db, 'meta', 'qbank_y2_s1_v5'), {
       synced: true,
       syncedBy: actorUid,
       syncedAt: serverTimestamp(),
@@ -1184,15 +1278,76 @@ export async function syncMedY2QBankProducts(
       actorEmail,
       action: 'catalog.sync_med_y2_qbank_products',
       targetCollection: 'meta',
-      targetId: 'qbank_y2_s1_v2',
-      note: 'Synced Arish Medicine Y2 S1 single modules (RES 50, BLL 50) and Full Finals Bundle (150 EGP); deactivated 120 EGP tier.',
+      targetId: 'qbank_y2_s1_v5',
+      note: 'Synced Arish Medicine Y2 S1 (RES 975 Q incl. 13 OSPE & 2025/2026 solved exam, BLL 662 Q incl. 115 MEQ, CVS 267 Q incl. 80-Q exam — 1,904 Q total).',
       createdAt: serverTimestamp(),
     }),
   );
   try {
     await commitBatchOps(ops, 100);
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, 'meta/qbank_y2_s1_v2');
+    handleFirestoreError(error, OperationType.WRITE, 'meta/qbank_y2_s1_v5');
+  }
+}
+
+/**
+ * Upserts Arish Medicine Y1 Term 1 cohort and 7 QBank products (Full Bundle + 4 modules + 2 subjects).
+ */
+export async function syncMedY1QBankProducts(
+  actorUid: string,
+  actorEmail: string,
+): Promise<void> {
+  const targetIds = new Set([
+    'prod_bundle_y1_s1_all',
+    'prod_qbank_y1_bbs1',
+    'prod_qbank_y1_bbs2',
+    'prod_qbank_y1_pec',
+    'prod_qbank_y1_ic',
+    'prod_qbank_y1_computer',
+    'prod_qbank_y1_project',
+  ]);
+  const ops: BatchOp[] = [];
+  const y1Cohort = SEED_COHORTS.find((c) => c.id === 'med_y1_s1');
+  if (y1Cohort) {
+    ops.push((batch) =>
+      batch.set(doc(db, 'cohorts', y1Cohort.id), {
+        facultyId: y1Cohort.facultyId,
+        yearNumber: y1Cohort.yearNumber,
+        labelEn: y1Cohort.labelEn,
+        labelAr: y1Cohort.labelAr,
+        semesterLabelEn: y1Cohort.semesterLabelEn,
+        semesterLabelAr: y1Cohort.semesterLabelAr,
+        isActive: y1Cohort.isActive,
+      }),
+    );
+  }
+  for (const p of SEED_PRODUCTS) {
+    if (targetIds.has(p.id)) {
+      ops.push((batch) => batch.set(doc(db, 'products', p.id), buildProductWritePayload(p)));
+    }
+  }
+  ops.push((batch) =>
+    batch.set(doc(db, 'meta', 'qbank_y1_s1_v1'), {
+      synced: true,
+      syncedBy: actorUid,
+      syncedAt: serverTimestamp(),
+    }),
+  );
+  ops.push((batch) =>
+    batch.set(doc(db, 'auditLogs', generateOpaqueId('aud')), {
+      actorUid,
+      actorEmail,
+      action: 'catalog.sync_med_y1_qbank_products',
+      targetCollection: 'meta',
+      targetId: 'qbank_y1_s1_v1',
+      note: 'Synced Arish Medicine Y1 Term 1 QBank (4 modules: BBS1, BBS2, PEC, IC + 2 subjects: Computer, Project — 1,571 Q).',
+      createdAt: serverTimestamp(),
+    }),
+  );
+  try {
+    await commitBatchOps(ops, 100);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'meta/qbank_y1_s1_v1');
   }
 }
 
@@ -1489,6 +1644,17 @@ export async function createPendingSubscriptionOrder(params: {
   const txRef = params.externalRef.trim().slice(0, 90);
   if (txRef.length < 3) {
     throw new Error('Transaction reference is too short.');
+  }
+
+  try {
+    const userSnap = await getDoc(doc(db, 'users', params.uid));
+    if (userSnap.exists() && (userSnap.data() as UserProfile).accountStatus === 'suspended') {
+      throw new Error('ACCOUNT_SUSPENDED');
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message === 'ACCOUNT_SUSPENDED') {
+      throw err;
+    }
   }
 
   // Price the order from the live product document. Firestore rules compare the
@@ -1891,9 +2057,38 @@ export async function submitExamAttempt(params: {
 // Administrative Console Operations (Role-Scoped & Audited)
 // -----------------------------------------------------------------------------
 
+/**
+ * Real-time listener for pending payment proofs visible only to staff
+ * (super_admin, platform_admin, support_staff). Streams only status == 'pending'
+ * documents to stay minimal on Firestore quota.
+ */
+export function subscribePendingPayments(
+  onChange: (payments: PaymentDoc[]) => void,
+  onError?: (error: unknown) => void,
+): () => void {
+  const q = query(
+    collection(db, 'payments'),
+    where('status', '==', 'pending'),
+    limit(50),
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const pending = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<PaymentDoc, 'id'>) }))
+        .sort((a, b) => (toMillis(b.createdAt) ?? 0) - (toMillis(a.createdAt) ?? 0));
+      onChange(pending);
+    },
+    (error) => {
+      onError?.(error);
+    },
+  );
+}
+
 export async function fetchAdminOverviewData(): Promise<{
   users: UserProfile[];
   subscriptions: SubscriptionDoc[];
+  entitlements: EntitlementDoc[];
   payments: PaymentDoc[];
   securityEvents: SecurityEvent[];
   activeSessions: ActiveSession[];
@@ -1902,10 +2097,11 @@ export async function fetchAdminOverviewData(): Promise<{
   allQuestions: QuestionItem[];
   policy: SecurityPolicy;
 }> {
-  const [uSnap, sSnap, paySnap, secSnap, sessSnap, audSnap, roleSnap, qSnap, policy] =
+  const [uSnap, sSnap, entSnap, paySnap, secSnap, sessSnap, audSnap, roleSnap, qSnap, policy] =
     await Promise.all([
       getDocs(query(collection(db, 'users'), limit(100))).catch(() => ({ docs: [] })),
       getDocs(query(collection(db, 'subscriptions'), limit(100))).catch(() => ({ docs: [] })),
+      getDocs(query(collection(db, 'entitlements'), limit(200))).catch(() => ({ docs: [] })),
       getDocs(query(collection(db, 'payments'), limit(100))).catch(() => ({ docs: [] })),
       getDocs(query(collection(db, 'securityEvents'), limit(60))).catch(() => ({ docs: [] })),
       getDocs(query(collection(db, 'activeSessions'), limit(100))).catch(() => ({ docs: [] })),
@@ -1922,6 +2118,10 @@ export async function fetchAdminOverviewData(): Promise<{
     subscriptions: sSnap.docs
       .map((d) => ({ id: d.id, ...(d.data() as Omit<SubscriptionDoc, 'id'>) }))
       .sort((a, b) => (toMillis(b.createdAt) ?? 0) - (toMillis(a.createdAt) ?? 0)),
+    entitlements: entSnap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<EntitlementDoc, 'id'>),
+    })),
     payments: paySnap.docs
       .map((d) => ({ id: d.id, ...(d.data() as Omit<PaymentDoc, 'id'>) }))
       .sort((a, b) => (toMillis(b.createdAt) ?? 0) - (toMillis(a.createdAt) ?? 0)),
@@ -2072,6 +2272,26 @@ export async function adminRejectPayment(params: {
   }
 }
 
+export async function adminApprovePaymentById(params: {
+  actorUid: string;
+  actorEmail: string;
+  payment: PaymentDoc;
+  durationDays?: number;
+}): Promise<{ alreadyProcessed: boolean }> {
+  const subSnap = await getDoc(doc(db, 'subscriptions', params.payment.subscriptionId));
+  if (!subSnap.exists()) {
+    throw new Error('Linked subscription record not found.');
+  }
+  const sub = { id: subSnap.id, ...(subSnap.data() as Omit<SubscriptionDoc, 'id'>) };
+  return adminApprovePayment({
+    actorUid: params.actorUid,
+    actorEmail: params.actorEmail,
+    payment: params.payment,
+    subscription: sub,
+    durationDays: params.durationDays,
+  });
+}
+
 export async function adminRevokeSubscription(params: {
   actorUid: string;
   actorEmail: string;
@@ -2082,10 +2302,16 @@ export async function adminRevokeSubscription(params: {
 
   // A feature stays unlocked when another active subscription still covers it.
   let otherActiveSubs: SubscriptionDoc[] = [];
+  let linkedPayments: PaymentDoc[] = [];
   try {
-    const subSnap = await getDocs(
-      query(collection(db, 'subscriptions'), where('userId', '==', params.subscription.userId), limit(50)),
-    );
+    const [subSnap, paySnap] = await Promise.all([
+      getDocs(
+        query(collection(db, 'subscriptions'), where('userId', '==', params.subscription.userId), limit(50)),
+      ),
+      getDocs(
+        query(collection(db, 'payments'), where('userId', '==', params.subscription.userId), limit(50)),
+      ),
+    ]);
     otherActiveSubs = subSnap.docs
       .map((d) => ({ id: d.id, ...(d.data() as Omit<SubscriptionDoc, 'id'>) }))
       .filter(
@@ -2095,8 +2321,16 @@ export async function adminRevokeSubscription(params: {
           s.status === 'active' &&
           isAccessWindowOpen(s.expiresAt),
       );
+    linkedPayments = paySnap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<PaymentDoc, 'id'>) }))
+      .filter(
+        (p) =>
+          p.subscriptionId === params.subscription.id &&
+          (p.status === 'verified' || p.status === 'pending'),
+      );
   } catch {
     otherActiveSubs = [];
+    linkedPayments = [];
   }
 
   const batch = writeBatch(db);
@@ -2104,6 +2338,30 @@ export async function adminRevokeSubscription(params: {
     status: 'refunded',
     paymentStatus: 'refunded',
   });
+
+  // Refund / remove any verified or pending payments tied to this revoked subscription
+  // so the deactivated/refunded money immediately drops from revenue totals.
+  let refundedAmountEgp = 0;
+  for (const pay of linkedPayments) {
+    const isPending = pay.status === 'pending';
+    if (!isPending) {
+      refundedAmountEgp += Number(pay.amountEgp) || 0;
+    }
+    batch.update(doc(db, 'payments', pay.id), {
+      status: isPending ? 'rejected' : 'refunded',
+      verifiedBy: params.actorUid,
+      verifiedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'paymentEvents', generateOpaqueId('evt')), {
+      paymentId: pay.id,
+      subscriptionId: params.subscription.id,
+      externalEventId: `${pay.externalRef}_${isPending ? 'rejected' : 'refunded'}`,
+      eventType: isPending ? 'payment_rejected' : 'subscription_refunded',
+      actorUid: params.actorUid,
+      createdAt: serverTimestamp(),
+    });
+  }
+
   for (const featureKey of grants) {
     const entId = buildEntitlementId(params.subscription.userId, featureKey);
     const snap = await getDoc(doc(db, 'entitlements', entId));
@@ -2135,13 +2393,283 @@ export async function adminRevokeSubscription(params: {
     action: 'subscription.revoke_refund',
     targetCollection: 'subscriptions',
     targetId: params.subscription.id,
-    note: params.reason.slice(0, 380),
+    note: `${params.reason} · Removed ${refundedAmountEgp} EGP`.slice(0, 380),
     createdAt: serverTimestamp(),
   });
   try {
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `subscriptions/${params.subscription.id}`);
+  }
+}
+
+/**
+ * Suspends (deactivates) or reactivates a user account.
+ * When suspending, immediately revokes all active entitlements, active sessions,
+ * registered devices, and marks all paid/verified payments & subscriptions as refunded
+ * so all money paid by the deactivated account is removed from revenue.
+ */
+export async function adminSetAccountStatus(params: {
+  actorUid: string;
+  actorEmail: string;
+  targetUser: UserProfile;
+  accountStatus: 'active' | 'suspended';
+  reason?: string;
+}): Promise<{ refundedAmountEgp: number }> {
+  const uid = params.targetUser.uid;
+  if (
+    uid === params.actorUid ||
+    params.targetUser.email.toLowerCase() === BOOTSTRAP_SUPER_ADMIN_EMAIL.toLowerCase()
+  ) {
+    throw new Error('Cannot deactivate or modify the platform owner account.');
+  }
+
+  if (params.accountStatus === 'active') {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'users', uid), {
+      accountStatus: 'active',
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'auditLogs', generateOpaqueId('aud')), {
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: 'account.reactivate',
+      targetCollection: 'users',
+      targetId: uid,
+      note: `Reactivated account ${params.targetUser.email}`.slice(0, 380),
+      createdAt: serverTimestamp(),
+    });
+    try {
+      await batch.commit();
+      return { refundedAmountEgp: 0 };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `users/${uid}`);
+    }
+  }
+
+  const [subSnap, paySnap, entSnap, devSnap, sessSnap] = await Promise.all([
+    getDocs(query(collection(db, 'subscriptions'), where('userId', '==', uid), limit(100))),
+    getDocs(query(collection(db, 'payments'), where('userId', '==', uid), limit(100))),
+    getDocs(query(collection(db, 'entitlements'), where('userId', '==', uid), limit(20))),
+    getDocs(query(collection(db, 'registeredDevices'), where('userId', '==', uid), limit(30))),
+    getDoc(doc(db, 'activeSessions', uid)),
+  ]);
+
+  const ops: BatchOp[] = [];
+  let refundedAmountEgp = 0;
+
+  ops.push((batch) =>
+    batch.update(doc(db, 'users', uid), {
+      accountStatus: 'suspended',
+      updatedAt: serverTimestamp(),
+    }),
+  );
+
+  for (const sDoc of subSnap.docs) {
+    const sub = sDoc.data() as Omit<SubscriptionDoc, 'id'>;
+    if (sub.status === 'active' || sub.paymentStatus === 'paid') {
+      ops.push((batch) =>
+        batch.update(sDoc.ref, {
+          status: 'refunded',
+          paymentStatus: 'refunded',
+        }),
+      );
+    } else if (sub.status === 'pending' || sub.paymentStatus === 'pending_verification') {
+      ops.push((batch) =>
+        batch.update(sDoc.ref, {
+          status: 'cancelled',
+          paymentStatus: 'rejected',
+        }),
+      );
+    }
+  }
+
+  for (const pDoc of paySnap.docs) {
+    const pay = pDoc.data() as Omit<PaymentDoc, 'id'>;
+    if (pay.status === 'verified') {
+      refundedAmountEgp += Number(pay.amountEgp) || 0;
+      ops.push((batch) =>
+        batch.update(pDoc.ref, {
+          status: 'refunded',
+          verifiedBy: params.actorUid,
+          verifiedAt: serverTimestamp(),
+        }),
+      );
+      ops.push((batch) =>
+        batch.set(doc(db, 'paymentEvents', generateOpaqueId('evt')), {
+          paymentId: pDoc.id,
+          subscriptionId: pay.subscriptionId,
+          externalEventId: `${pay.externalRef}_acct_suspended`,
+          eventType: 'subscription_refunded',
+          actorUid: params.actorUid,
+          createdAt: serverTimestamp(),
+        }),
+      );
+    } else if (pay.status === 'pending') {
+      ops.push((batch) =>
+        batch.update(pDoc.ref, {
+          status: 'rejected',
+          verifiedBy: params.actorUid,
+          verifiedAt: serverTimestamp(),
+        }),
+      );
+      ops.push((batch) =>
+        batch.set(doc(db, 'paymentEvents', generateOpaqueId('evt')), {
+          paymentId: pDoc.id,
+          subscriptionId: pay.subscriptionId,
+          externalEventId: `${pay.externalRef}_acct_suspended_rej`,
+          eventType: 'payment_rejected',
+          actorUid: params.actorUid,
+          createdAt: serverTimestamp(),
+        }),
+      );
+    }
+  }
+
+  for (const eDoc of entSnap.docs) {
+    const ent = eDoc.data() as Omit<EntitlementDoc, 'id'>;
+    if (ent.status !== 'revoked') {
+      ops.push((batch) =>
+        batch.update(eDoc.ref, {
+          status: 'revoked',
+          grantedBy: params.actorUid,
+        }),
+      );
+    }
+  }
+
+  for (const dDoc of devSnap.docs) {
+    const dev = dDoc.data() as Omit<RegisteredDevice, 'id'>;
+    if (dev.status !== 'revoked') {
+      ops.push((batch) =>
+        batch.update(dDoc.ref, {
+          status: 'revoked',
+          revokedReason: 'Account deactivated by admin',
+          lastActivityAt: serverTimestamp(),
+        }),
+      );
+    }
+  }
+
+  if (sessSnap.exists()) {
+    ops.push((batch) =>
+      batch.update(doc(db, 'activeSessions', uid), {
+        status: 'revoked',
+        switchCountWindow: 0,
+        lastActivityAt: serverTimestamp(),
+        activeDeviceId: 'suspended',
+      }),
+    );
+  }
+
+  const cleanReason = (params.reason || 'Deactivated by admin').trim();
+  ops.push((batch) =>
+    batch.set(doc(db, 'auditLogs', generateOpaqueId('aud')), {
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: 'account.suspend_and_refund',
+      targetCollection: 'users',
+      targetId: uid,
+      note: `Suspended ${params.targetUser.email} (${cleanReason}) · Removed ${refundedAmountEgp} EGP`.slice(0, 390),
+      createdAt: serverTimestamp(),
+    }),
+  );
+
+  try {
+    await commitBatchOps(ops, 250);
+    return { refundedAmountEgp };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `users/${uid}`);
+  }
+}
+
+/**
+ * Super Admin-only: Permanently deletes a user profile and all associated
+ * subscriptions, payments, entitlements, devices, sessions, progress, and logs.
+ */
+export async function adminDeleteAccount(params: {
+  actorUid: string;
+  actorEmail: string;
+  targetUser: UserProfile;
+}): Promise<{ removedAmountEgp: number }> {
+  const uid = params.targetUser.uid;
+  if (
+    uid === params.actorUid ||
+    params.targetUser.email.toLowerCase() === BOOTSTRAP_SUPER_ADMIN_EMAIL.toLowerCase()
+  ) {
+    throw new Error('Cannot delete the platform owner account.');
+  }
+
+  const [
+    subSnap,
+    paySnap,
+    entSnap,
+    devSnap,
+    dtrSnap,
+    loginSnap,
+    secSnap,
+    progSnap,
+    attSnap,
+    roleSnap,
+    sessSnap,
+  ] = await Promise.all([
+    getDocs(query(collection(db, 'subscriptions'), where('userId', '==', uid), limit(200))),
+    getDocs(query(collection(db, 'payments'), where('userId', '==', uid), limit(200))),
+    getDocs(query(collection(db, 'entitlements'), where('userId', '==', uid), limit(20))),
+    getDocs(query(collection(db, 'registeredDevices'), where('userId', '==', uid), limit(50))),
+    getDocs(query(collection(db, 'deviceTransferRequests'), where('userId', '==', uid), limit(50))),
+    getDocs(query(collection(db, 'loginEvents'), where('userId', '==', uid), limit(200))),
+    getDocs(query(collection(db, 'securityEvents'), where('userId', '==', uid), limit(100))),
+    getDocs(query(collection(db, 'studentPlanProgress'), where('userId', '==', uid), limit(500))),
+    getDocs(query(collection(db, 'studentAttempts'), where('userId', '==', uid), limit(200))),
+    getDoc(doc(db, 'userRoles', uid)),
+    getDoc(doc(db, 'activeSessions', uid)),
+  ]);
+
+  const ops: BatchOp[] = [];
+  let removedAmountEgp = 0;
+
+  for (const pDoc of paySnap.docs) {
+    const pay = pDoc.data() as Omit<PaymentDoc, 'id'>;
+    if (pay.status === 'verified') {
+      removedAmountEgp += Number(pay.amountEgp) || 0;
+    }
+    ops.push((batch) => batch.delete(pDoc.ref));
+  }
+  for (const sDoc of subSnap.docs) ops.push((batch) => batch.delete(sDoc.ref));
+  for (const eDoc of entSnap.docs) ops.push((batch) => batch.delete(eDoc.ref));
+  for (const dDoc of devSnap.docs) ops.push((batch) => batch.delete(dDoc.ref));
+  for (const dtrDoc of dtrSnap.docs) ops.push((batch) => batch.delete(dtrDoc.ref));
+  for (const lDoc of loginSnap.docs) ops.push((batch) => batch.delete(lDoc.ref));
+  for (const secDoc of secSnap.docs) ops.push((batch) => batch.delete(secDoc.ref));
+  for (const prDoc of progSnap.docs) ops.push((batch) => batch.delete(prDoc.ref));
+  for (const atDoc of attSnap.docs) ops.push((batch) => batch.delete(atDoc.ref));
+
+  if (roleSnap.exists()) {
+    ops.push((batch) => batch.delete(doc(db, 'userRoles', uid)));
+  }
+  if (sessSnap.exists()) {
+    ops.push((batch) => batch.delete(doc(db, 'activeSessions', uid)));
+  }
+  ops.push((batch) => batch.delete(doc(db, 'users', uid)));
+
+  ops.push((batch) =>
+    batch.set(doc(db, 'auditLogs', generateOpaqueId('aud')), {
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: 'account.delete_permanently',
+      targetCollection: 'users',
+      targetId: uid,
+      note: `Permanently deleted ${params.targetUser.email} and all records (removed ${removedAmountEgp} EGP)`.slice(0, 390),
+      createdAt: serverTimestamp(),
+    }),
+  );
+
+  try {
+    await commitBatchOps(ops, 250);
+    return { removedAmountEgp };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `users/${uid}`);
   }
 }
 
@@ -2209,6 +2737,193 @@ export async function adminGrantComplimentarySubscription(params: {
     return subId;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `subscriptions/${subId}`);
+  }
+}
+
+/**
+ * Super Admin-only: Converts a pending checkout order (e.g. from a friend) into a
+ * 0 EGP complimentary subscription, removing the unpaid checkout record so zero
+ * phantom revenue is counted.
+ */
+export async function adminApprovePendingAsComplimentary(params: {
+  actorUid: string;
+  actorEmail: string;
+  payment: PaymentDoc;
+  subscription: SubscriptionDoc;
+  durationDays?: number;
+  note?: string;
+}): Promise<string> {
+  if (
+    params.payment.subscriptionId !== params.subscription.id ||
+    params.payment.userId !== params.subscription.userId
+  ) {
+    throw new Error('Payment record does not match the selected subscription.');
+  }
+
+  let durationDays = params.durationDays;
+  if (!durationDays) {
+    try {
+      const productSnap = await getDoc(doc(db, 'products', params.subscription.productId));
+      const product = productSnap.exists() ? (productSnap.data() as Product) : null;
+      durationDays = product?.durationDays;
+    } catch {
+      durationDays = undefined;
+    }
+  }
+  const safeDays = Math.max(1, Math.min(3650, Math.round(durationDays ?? 180)));
+  const now = new Date();
+  const expires = new Date(now.getTime() + safeDays * 86_400_000);
+  const grants = computeEntitlementGrants(params.subscription.productCode);
+  const newSubId = generateOpaqueId('sub');
+  const txRef = `OWNER-FREE-${newSubId.slice(-8).toUpperCase()}`;
+
+  const batch = writeBatch(db);
+  batch.delete(doc(db, 'payments', params.payment.id));
+  batch.delete(doc(db, 'subscriptions', params.subscription.id));
+
+  batch.set(doc(db, 'subscriptions', newSubId), {
+    userId: params.subscription.userId,
+    userEmail: params.subscription.userEmail.slice(0, 160),
+    userName: (params.subscription.userName || params.subscription.userEmail).slice(0, 120),
+    productId: params.subscription.productId,
+    productCode: params.subscription.productCode,
+    priceEgp: 0,
+    status: 'active',
+    paymentStatus: 'paid',
+    transactionRef: txRef,
+    createdAt: serverTimestamp(),
+    activatedAt: Timestamp.fromDate(now),
+    expiresAt: Timestamp.fromDate(expires),
+  });
+
+  for (const featureKey of grants) {
+    const entId = buildEntitlementId(params.subscription.userId, featureKey);
+    batch.set(doc(db, 'entitlements', entId), {
+      userId: params.subscription.userId,
+      subscriptionId: newSubId,
+      featureKey,
+      status: 'active',
+      validFrom: Timestamp.fromDate(now),
+      validUntil: Timestamp.fromDate(expires),
+      grantedBy: params.actorUid,
+    });
+  }
+
+  const cleanNote = (params.note || '').trim();
+  batch.set(doc(db, 'auditLogs', generateOpaqueId('aud')), {
+    actorUid: params.actorUid,
+    actorEmail: params.actorEmail,
+    action: 'subscription.convert_pending_complimentary',
+    targetCollection: 'subscriptions',
+    targetId: newSubId,
+    note: `Converted pending ref ${params.payment.externalRef} to 0 EGP free access (${params.subscription.productCode}, ${safeDays}d) for ${params.subscription.userEmail}${cleanNote ? ` · ${cleanNote}` : ''}`.slice(0, 390),
+    createdAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+    return newSubId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `subscriptions/${newSubId}`);
+  }
+}
+
+/**
+ * Platform/Super Admin: Independently revokes or restores a specific feature
+ * entitlement ('planner' or 'question_bank') for a student without touching revenue
+ * or affecting their other features.
+ */
+export async function adminSetFeatureAccess(params: {
+  actorUid: string;
+  actorEmail: string;
+  targetUser: { uid: string; email: string };
+  featureKey: FeatureKey;
+  status: 'active' | 'revoked';
+  fallbackDurationDays?: number;
+}): Promise<void> {
+  const entId = buildEntitlementId(params.targetUser.uid, params.featureKey);
+  const entRef = doc(db, 'entitlements', entId);
+  const existingSnap = await getDoc(entRef);
+  const existing = existingSnap.exists() ? (existingSnap.data() as Omit<EntitlementDoc, 'id'>) : null;
+
+  const nowMs = Date.now();
+  const safeDays = Math.max(1, Math.min(3650, Math.round(params.fallbackDurationDays ?? 180)));
+
+  // Look up active subscriptions covering this feature if we need a valid subscriptionId/expiry.
+  let matchingActiveSub: SubscriptionDoc | null = null;
+  if (params.status === 'active') {
+    const subSnap = await getDocs(
+      query(collection(db, 'subscriptions'), where('userId', '==', params.targetUser.uid), limit(50)),
+    );
+    matchingActiveSub =
+      subSnap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<SubscriptionDoc, 'id'>) }))
+        .find(
+          (s) =>
+            s.status === 'active' &&
+            isAccessWindowOpen(s.expiresAt, nowMs) &&
+            computeEntitlementGrants(s.productCode).includes(params.featureKey),
+        ) ?? null;
+  }
+
+  const batch = writeBatch(db);
+  if (params.status === 'revoked') {
+    const validFrom =
+      existing?.validFrom && existing.validFrom instanceof Timestamp
+        ? existing.validFrom
+        : Timestamp.fromMillis(nowMs);
+    const validUntil =
+      existing?.validUntil && existing.validUntil instanceof Timestamp
+        ? existing.validUntil
+        : Timestamp.fromMillis(nowMs);
+
+    batch.set(entRef, {
+      userId: params.targetUser.uid,
+      subscriptionId: existing?.subscriptionId || 'manual_revoke',
+      featureKey: params.featureKey,
+      status: 'revoked',
+      validFrom,
+      validUntil,
+      grantedBy: params.actorUid,
+    });
+  } else {
+    const existingUntilMs = existing?.validUntil ? toMillis(existing.validUntil) : null;
+    const subUntilMs = matchingActiveSub?.expiresAt ? toMillis(matchingActiveSub.expiresAt) : null;
+    const nextUntilMs =
+      subUntilMs && subUntilMs > nowMs
+        ? subUntilMs
+        : existingUntilMs && existingUntilMs > nowMs
+          ? existingUntilMs
+          : nowMs + safeDays * 86_400_000;
+
+    batch.set(entRef, {
+      userId: params.targetUser.uid,
+      subscriptionId: matchingActiveSub?.id || existing?.subscriptionId || 'owner_manual',
+      featureKey: params.featureKey,
+      status: 'active',
+      validFrom:
+        existing?.validFrom && existing.validFrom instanceof Timestamp
+          ? existing.validFrom
+          : Timestamp.fromMillis(nowMs),
+      validUntil: Timestamp.fromMillis(nextUntilMs),
+      grantedBy: params.actorUid,
+    });
+  }
+
+  batch.set(doc(db, 'auditLogs', generateOpaqueId('aud')), {
+    actorUid: params.actorUid,
+    actorEmail: params.actorEmail,
+    action: `entitlement.${params.status === 'revoked' ? 'revoke' : 'restore'}`,
+    targetCollection: 'entitlements',
+    targetId: entId,
+    note: `${params.status === 'revoked' ? 'Revoked' : 'Restored'} ${params.featureKey} access for ${params.targetUser.email}`.slice(0, 390),
+    createdAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `entitlements/${entId}`);
   }
 }
 
@@ -2281,9 +2996,14 @@ export async function adminSaveSecurityPolicy(
   actorEmail: string,
   policy: Omit<SecurityPolicy, 'updatedBy' | 'updatedAt'>,
 ): Promise<void> {
+  // Single-device policy applies to all non-owner accounts; multi-device is reserved for the owner account only.
+  const enforcedPolicy = {
+    ...policy,
+    maxActiveDevices: 1,
+  };
   const batch = writeBatch(db);
   batch.set(doc(db, 'securityPolicy', 'default'), {
-    ...policy,
+    ...enforcedPolicy,
     updatedBy: actorUid,
     updatedAt: serverTimestamp(),
   });
@@ -2293,7 +3013,7 @@ export async function adminSaveSecurityPolicy(
     action: 'security_policy.update',
     targetCollection: 'securityPolicy',
     targetId: 'default',
-    note: `Max devices: ${policy.maxActiveDevices}, Switches: ${policy.maxSwitchesPerWindow}/${policy.cooldownWindowDays}d`,
+    note: `Max devices: 1 (owner exempt), Switches: ${enforcedPolicy.maxSwitchesPerWindow}/${enforcedPolicy.cooldownWindowDays}d`,
     createdAt: serverTimestamp(),
   });
   try {

@@ -17,7 +17,9 @@ import {
   Sparkles,
   Star,
   Timer,
+  X,
   XCircle,
+  ZoomIn,
 } from 'lucide-react';
 import type {
   ExamConfig,
@@ -36,14 +38,18 @@ import { formatEgp } from '../lib/securityLogic.ts';
 import {
   OFFICIAL_QBANK_MODULES,
   buildSrsKey,
+  formatLaplaceBar,
   formatNextReview,
+  getModuleLaplaceInfo,
   getModuleSrsStats,
   getQuestionImportance,
+  getQuestionLaplaceTopic,
   gradeUserSrs,
   loadOfficialModuleQuestions,
   loadUserBestScores,
   loadUserSrs,
   saveUserBestScore,
+  type LaplaceTier,
 } from '../lib/qbankCatalog.ts';
 import { WatermarkOverlay } from './WatermarkOverlay.tsx';
 
@@ -79,6 +85,8 @@ interface QuestionBankWorkspaceProps {
   }) => Promise<void>;
   onSubscribeProduct: (productId: string) => void;
   onGoToCatalog: () => void;
+  initialYearFilter?: 1 | 2 | null;
+  onClearInitialYearFilter?: () => void;
 }
 
 type QBankView = 'home' | 'setup' | 'quiz' | 'result' | 'review';
@@ -120,6 +128,8 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
   onStartAttempt,
   onSubmitAttempt,
   onSubscribeProduct,
+  initialYearFilter,
+  onClearInitialYearFilter,
 }) => {
   const t = getCopy(locale);
   const isAr = locale === 'ar';
@@ -127,6 +137,39 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
 
   // Navigation & loaded module data
   const [view, setView] = useState<QBankView>('home');
+  const [yearFilter, setYearFilterState] = useState<'all' | 2 | 1>(() => {
+    if (initialYearFilter === 1 || initialYearFilter === 2) return initialYearFilter;
+    if (typeof window !== 'undefined') {
+      const saved = window.localStorage.getItem('sinai_qb_selected_year');
+      if (saved === '1') return 1;
+      if (saved === '2') return 2;
+      if (saved === 'all') return 'all';
+    }
+    const hasY1 = unlockedModuleIds.some((id) => id.startsWith('mod_y1_'));
+    const hasY2 = unlockedModuleIds.some((id) =>
+      ['mod_res', 'mod_bll', 'mod_cvs'].includes(id),
+    );
+    if (hasY1 && !hasY2) return 1;
+    return 2;
+  });
+
+  const setYearFilter = useCallback((next: 'all' | 2 | 1) => {
+    setYearFilterState(next);
+    try {
+      window.localStorage.setItem('sinai_qb_selected_year', String(next));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, []);
+
+  useEffect(() => {
+    if (initialYearFilter === 1 || initialYearFilter === 2) {
+      setYearFilter(initialYearFilter);
+      setView('home');
+      onClearInitialYearFilter?.();
+    }
+  }, [initialYearFilter, setYearFilter, onClearInitialYearFilter]);
+
   const [activeMod, setActiveMod] = useState<OfficialQBankModuleMeta | null>(null);
   const [loadedQuestions, setLoadedQuestions] = useState<RichQBankQuestion[]>([]);
   const [loadingModule, setLoadingModule] = useState(false);
@@ -177,7 +220,19 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
   const [reviewSection, setReviewSection] = useState('ALL');
   const [reviewTypeFilter, setReviewTypeFilter] = useState<'all' | 'mcq' | 'meq'>('all');
   const [reviewHighYieldOnly, setReviewHighYieldOnly] = useState(false);
+  const [reviewLaplaceTier, setReviewLaplaceTier] = useState<'all' | LaplaceTier>('all');
+  const [showLaplacePanel, setShowLaplacePanel] = useState(true);
   const [reviewVisibleCount, setReviewVisibleCount] = useState(40);
+  const [zoomedImage, setZoomedImage] = useState<{ src: string; alt: string } | null>(null);
+
+  useEffect(() => {
+    if (!zoomedImage) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setZoomedImage(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [zoomedImage]);
 
   // Dynamic prices from products catalog
   const priceForProduct = useCallback(
@@ -189,9 +244,28 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
     [products],
   );
 
-  const resPrice = priceForProduct('prod_qbank_res', 50);
-  const bllPrice = priceForProduct('prod_qbank_bll', 50);
   const finalsBundlePrice = priceForProduct('prod_bundle_y2_s1_finals', 150);
+  const y1BundlePrice = priceForProduct('prod_bundle_y1_s1_all', 150);
+
+  const y2Modules = useMemo(() => OFFICIAL_QBANK_MODULES.filter((m) => m.year === 2), []);
+  const y1MainModules = useMemo(
+    () => OFFICIAL_QBANK_MODULES.filter((m) => m.year === 1 && m.kind !== 'subject'),
+    [],
+  );
+  const y1Subjects = useMemo(
+    () => OFFICIAL_QBANK_MODULES.filter((m) => m.year === 1 && m.kind === 'subject'),
+    [],
+  );
+
+  const y2TotalCount = useMemo(
+    () => y2Modules.reduce((sum, m) => sum + m.totalCount, 0),
+    [y2Modules],
+  );
+  const y1TotalCount = useMemo(
+    () =>
+      OFFICIAL_QBANK_MODULES.filter((m) => m.year === 1).reduce((sum, m) => sum + m.totalCount, 0),
+    [],
+  );
 
   const unlockedAvailableModules = useMemo(
     () =>
@@ -201,11 +275,23 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
     [unlockedModuleIds],
   );
 
-  const allModulesUnlocked = useMemo(
+  const allY2Unlocked = useMemo(
+    () => y2Modules.every((m) => unlockedModuleIds.includes(m.id)),
+    [y2Modules, unlockedModuleIds],
+  );
+  const allY1Unlocked = useMemo(
     () =>
-      OFFICIAL_QBANK_MODULES.every((m) => unlockedModuleIds.includes(m.id)),
+      OFFICIAL_QBANK_MODULES.filter((m) => m.year === 1).every((m) =>
+        unlockedModuleIds.includes(m.id),
+      ),
     [unlockedModuleIds],
   );
+
+  const liveTotalQuestions = useMemo(
+    () => OFFICIAL_QBANK_MODULES.reduce((sum, m) => sum + (m.isAvailable ? m.totalCount : 0), 0),
+    [],
+  );
+  const liveTotalFormatted = liveTotalQuestions.toLocaleString('en-US');
 
   // Aggregate SRS stats across unlocked available modules
   const globalSrsStats = useMemo(() => {
@@ -262,12 +348,13 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
       const allSecs = new Set(qs.map((q) => q.sec || 'عام'));
       setSelectedSections(allSecs);
       setQuestionLimit(20);
-      setImpFilter('all');
+      setImpFilter(getModuleLaplaceInfo(mod.id) ? 'imp_first' : 'all');
       setMcqOnly(false);
       setReviewSection('ALL');
       setReviewSearch('');
       setReviewTypeFilter('all');
       setReviewHighYieldOnly(false);
+      setReviewLaplaceTier('all');
       setReviewVisibleCount(40);
       setView(targetView);
     } catch (err) {
@@ -550,6 +637,49 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [view, currentItem, currentAnswer, activeRecallOn, recallRevealed, handleAnswerMcq, goToNextQuestion]);
 
+  // Live Laplace topic counts for active module (RES & CVS)
+  const activeLaplaceInfo = useMemo(
+    () => (activeMod ? getModuleLaplaceInfo(activeMod.id) : null),
+    [activeMod],
+  );
+
+  const laplaceTopicCounts = useMemo(() => {
+    if (!activeMod || !activeLaplaceInfo) return [];
+    const bucket = new Map<string, RichQBankQuestion[]>();
+    for (const q of loadedQuestions) {
+      const topic = getQuestionLaplaceTopic(activeMod.id, q);
+      if (!topic) continue;
+      const list = bucket.get(topic.key) ?? [];
+      list.push(q);
+      bucket.set(topic.key, list);
+    }
+    return activeLaplaceInfo.topics
+      .map((meta) => ({
+        meta,
+        questions: bucket.get(meta.key) ?? [],
+      }))
+      .filter((item) => item.questions.length > 0);
+  }, [activeMod, activeLaplaceInfo, loadedQuestions]);
+
+  const startLaplaceTopicQuiz = (topicKey: string, labelAr: string, labelEn: string) => {
+    if (!activeMod) return;
+    const entry = laplaceTopicCounts.find((t) => t.meta.key === topicKey);
+    if (!entry || entry.questions.length === 0) return;
+    let pool = shuffleOn ? shuffleArray(entry.questions) : [...entry.questions];
+    if (mcqOnly) pool = pool.filter((q) => q.type === 'mcq');
+    if (pool.length === 0) return;
+    if (questionLimit > 0 && pool.length > questionLimit) pool = pool.slice(0, questionLimit);
+    void launchQuizSession({
+      items: pool.map((q) => ({ modId: activeMod.id, q })),
+      titleAr: `${activeMod.code} · ${labelAr}`,
+      titleEn: `${activeMod.code} · ${labelEn}`,
+      moduleId: activeMod.id,
+      timed: timedModeOn,
+      dailyReview: false,
+      mode: timedModeOn ? 'timed' : 'practice',
+    });
+  };
+
   // Review mode filtered list
   const reviewFiltered = useMemo(() => {
     if (!activeMod) return [];
@@ -558,6 +688,10 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
       if (reviewSection !== 'ALL' && (q.sec || 'عام') !== reviewSection) return false;
       if (reviewTypeFilter !== 'all' && q.type !== reviewTypeFilter) return false;
       if (reviewHighYieldOnly && getQuestionImportance(activeMod.id, q) < 3) return false;
+      if (activeLaplaceInfo && reviewLaplaceTier !== 'all') {
+        const lt = getQuestionLaplaceTopic(activeMod.id, q);
+        if (!lt || lt.tier !== reviewLaplaceTier) return false;
+      }
       if (needle) {
         const haystack = [
           q.q,
@@ -572,7 +706,7 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
       }
       return true;
     });
-  }, [activeMod, loadedQuestions, reviewSection, reviewTypeFilter, reviewHighYieldOnly, reviewSearch]);
+  }, [activeMod, activeLaplaceInfo, loadedQuestions, reviewSection, reviewTypeFilter, reviewHighYieldOnly, reviewLaplaceTier, reviewSearch]);
 
   const formatTimer = (sec: number) => {
     const m = Math.floor(sec / 60);
@@ -595,15 +729,24 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
   // VIEW 1: HOME (MODULE DIRECTORY + SRS DAILY REVIEW + VALUE BUNDLES)
   // ===========================================================================
   if (view === 'home') {
+    const formatCardStats = (mod: OfficialQBankModuleMeta) => {
+      const parts: string[] = [`${mod.mcqCount.toLocaleString('en-US')} MCQ`];
+      if (mod.meqCount > 0) parts.push(`${mod.meqCount.toLocaleString('en-US')} MEQ`);
+      if (mod.ospeCount && mod.ospeCount > 0) {
+        parts.push(isAr ? `${mod.ospeCount} شريحة OSPE/OSBE` : `${mod.ospeCount} OSPE/OSBE`);
+      }
+      return parts.join(' · ');
+    };
+
     return (
       <div className="space-y-8 pb-20">
-        {/* Executive Header */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-6">
+        {/* Clean Header + Single Segmented Year Switcher */}
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 border-b border-slate-200 dark:border-slate-800 pb-6">
           <div className="space-y-1.5">
-            <p className="text-xs font-bold tracking-wide text-[#c2841a] dark:text-[#e2ac49]">
+            <p className="text-xs font-bold tracking-wide text-[#c2841a] dark:text-[#e2ac49] font-mono tabular-nums">
               {isAr
-                ? 'كلية الطب البشري · جامعة العريش · الفرقة الثانية (ترم أول)'
-                : 'Arish University Faculty of Medicine · Year 2 (Term 1)'}
+                ? `كلية الطب البشري · جامعة العريش · ${liveTotalFormatted} سؤال متاح الآن`
+                : `Arish University Medicine · ${liveTotalFormatted} Live Questions`}
             </p>
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0b2545] dark:text-white">
               {t.qbankTitle}
@@ -612,10 +755,28 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
               {t.qbankSubtitle}
             </p>
           </div>
-          <div className="flex items-center gap-3 text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
-            <span className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 px-3 py-1.5 font-semibold text-[#0b2545] dark:text-slate-200">
-              {isAr ? '1,448 سؤال متاح الآن' : '1,448 Live Questions'}
-            </span>
+
+          <div className="inline-flex flex-wrap items-center rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 p-1 self-start shrink-0">
+            {(
+              [
+                [2, isAr ? `سنة ثانية (${y2TotalCount.toLocaleString('en-US')})` : `Year 2 (${y2TotalCount.toLocaleString('en-US')})`],
+                [1, isAr ? `سنة أولى (${y1TotalCount.toLocaleString('en-US')})` : `Year 1 (${y1TotalCount.toLocaleString('en-US')})`],
+                ['all', isAr ? 'الكل' : 'All'],
+              ] as Array<['all' | 2 | 1, string]>
+            ).map(([val, label]) => (
+              <button
+                key={String(val)}
+                type="button"
+                onClick={() => setYearFilter(val)}
+                className={`rounded-lg px-3.5 py-2 text-xs font-bold transition-colors whitespace-nowrap shrink-0 font-mono tabular-nums ${
+                  yearFilter === val
+                    ? 'bg-[#0b2545] dark:bg-[#c88a1e] text-white'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-[#0b2545] dark:hover:text-white'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -625,50 +786,47 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
           </div>
         )}
 
-        {/* Daily Spaced Repetition Panel (Visible when at least 1 available module is unlocked) */}
+        {/* Daily Spaced Repetition Strip (Clean, calm summary when at least 1 module is unlocked) */}
         {unlockedAvailableModules.length > 0 && (
-          <div className="rounded-2xl border border-[#0b2545]/15 dark:border-[#c88a1e]/30 bg-gradient-to-br from-[#0b2545] to-[#12335e] text-white p-6 sm:p-7">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-              <div className="space-y-2 max-w-2xl">
+          <div className="rounded-2xl border border-[#0b2545]/15 dark:border-[#c88a1e]/30 bg-gradient-to-br from-[#0b2545] to-[#12335e] text-white p-5 sm:p-6">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+              <div className="space-y-1 max-w-xl">
                 <div className="inline-flex items-center gap-2 text-xs font-bold text-[#f0c775]">
                   <Brain className="h-4 w-4" />
-                  <span>
-                    {isAr ? 'التكرار المتباعد الذكي (SRS)' : 'Smart Spaced Repetition (SRS)'}
-                  </span>
+                  <span>{isAr ? 'مراجعة اليوم (SRS)' : "Today's Review (SRS)"}</span>
                 </div>
-                <h2 className="text-xl font-extrabold">
-                  {isAr ? 'مراجعة اليوم — ثبّت المعلومة قبل ما تنساها' : "Today's Smart Review"}
-                </h2>
-                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
                   {isAr
-                    ? 'النظام يتابع كل سؤال تحله ويعرض لك الأسئلة اللي قربت تنساها أو غلطت فيها تلقائيًا في الوقت المثالي للمراجعة.'
-                    : 'Every answered question is automatically scheduled using SM-2 intervals so missed items return right before you forget them.'}
+                    ? 'النظام يجمع لك الأسئلة المستحقة للمراجعة أو التي أخطأت فيها تلقائيًا في جلسة واحدة.'
+                    : 'Automatically gathers questions due for review or previously missed into one quick drill.'}
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-4">
-                <div className="grid grid-cols-3 gap-3 text-center">
-                  <div className="rounded-xl bg-white/10 px-4 py-2.5 min-w-[78px]">
-                    <div className="font-mono text-xl font-extrabold text-[#f0c775] tabular-nums">
+              <div className="flex flex-wrap items-center gap-5">
+                <div className="flex items-center gap-5 text-center font-mono tabular-nums">
+                  <div>
+                    <div className="text-xl font-extrabold text-[#f0c775]">
                       {globalSrsStats.due}
                     </div>
-                    <div className="text-[11px] text-slate-300">
-                      {isAr ? 'مستحقة الآن' : 'Due Now'}
+                    <div className="text-[11px] text-slate-300 font-sans">
+                      {isAr ? 'مستحقة' : 'Due'}
                     </div>
                   </div>
-                  <div className="rounded-xl bg-white/10 px-4 py-2.5 min-w-[78px]">
-                    <div className="font-mono text-xl font-extrabold text-emerald-300 tabular-nums">
+                  <div className="h-8 w-px bg-white/15" />
+                  <div>
+                    <div className="text-xl font-extrabold text-emerald-300">
                       {globalSrsStats.mastered}
                     </div>
-                    <div className="text-[11px] text-slate-300">
+                    <div className="text-[11px] text-slate-300 font-sans">
                       {isAr ? 'متقنة' : 'Mastered'}
                     </div>
                   </div>
-                  <div className="rounded-xl bg-white/10 px-4 py-2.5 min-w-[78px]">
-                    <div className="font-mono text-xl font-extrabold text-white tabular-nums">
+                  <div className="h-8 w-px bg-white/15" />
+                  <div>
+                    <div className="text-xl font-extrabold text-white">
                       {globalSrsStats.newCount}
                     </div>
-                    <div className="text-[11px] text-slate-300">
+                    <div className="text-[11px] text-slate-300 font-sans">
                       {isAr ? 'جديدة' : 'New'}
                     </div>
                   </div>
@@ -677,17 +835,17 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
                 <button
                   type="button"
                   onClick={() => void startDailyReview()}
-                  className="inline-flex items-center gap-2 rounded-xl bg-[#c88a1e] hover:bg-[#b07716] px-5 py-3 text-sm font-bold text-white transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#c88a1e] hover:bg-[#b07716] px-5 py-2.5 text-sm font-bold text-white transition-colors whitespace-nowrap shrink-0"
                 >
                   <Flame className="h-4 w-4" />
                   <span>
                     {globalSrsStats.due > 0
                       ? isAr
-                        ? `ابدأ مراجعة اليوم (${Math.min(globalSrsStats.due, 30)})`
-                        : `Start Daily Review (${Math.min(globalSrsStats.due, 30)})`
+                        ? `راجع الآن (${Math.min(globalSrsStats.due, 30)})`
+                        : `Review Now (${Math.min(globalSrsStats.due, 30)})`
                       : isAr
-                        ? 'مراجعة سريعة لأهم الأسئلة'
-                        : 'High-Yield Quick Drill'}
+                        ? 'مراجعة سريعة'
+                        : 'Quick Drill'}
                   </span>
                 </button>
               </div>
@@ -695,154 +853,113 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
           </div>
         )}
 
-        {/* 3 Official Term 1 Modules Grid (RES, BLL, CVS) */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
-          {OFFICIAL_QBANK_MODULES.map((mod) => {
+        {/* Module & Subject Cards */}
+        {(() => {
+          const renderModCard = (mod: OfficialQBankModuleMeta) => {
             const isUnlocked = unlockedModuleIds.includes(mod.id);
             const srsStats = getModuleSrsStats(srsMap, mod.id, mod.totalCount);
             const masteredPct =
               mod.totalCount > 0 ? Math.round((srsStats.mastered / mod.totalCount) * 100) : 0;
             const best = bestScores[mod.id];
-            const modPrice =
-              mod.id === 'mod_res' ? resPrice : mod.id === 'mod_bll' ? bllPrice : mod.defaultPriceEgp;
+            const modPrice = priceForProduct(mod.standaloneProductId, mod.defaultPriceEgp);
 
             return (
               <div
                 key={mod.id}
-                className={`flex flex-col justify-between rounded-2xl border p-6 transition-colors ${
-                  !mod.isAvailable
-                    ? 'border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/50'
-                    : isUnlocked
-                      ? 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
-                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
-                }`}
+                className="flex flex-col justify-between rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 transition-colors"
               >
-                <div className="space-y-4">
+                <div className="space-y-3.5">
                   {/* Top Row: Code + Status */}
                   <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
-                    <span
-                      className="inline-flex items-center gap-2 font-mono text-xs font-extrabold tracking-wider px-2.5 py-1 rounded-md text-white"
-                      style={{ backgroundColor: mod.accentColor }}
-                    >
+                    <span className="inline-flex items-center gap-1.5 font-mono text-xs font-extrabold tracking-wider text-[#0b2545] dark:text-slate-200">
+                      <span
+                        aria-hidden="true"
+                        className="h-2 w-2 rounded-full shrink-0"
+                        style={{ backgroundColor: mod.accentColor }}
+                      />
                       {mod.code}
                     </span>
 
                     {!mod.isAvailable ? (
-                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-700 dark:text-amber-400">
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 dark:text-amber-400">
                         <Clock className="h-3.5 w-3.5" />
-                        {isAr ? 'قريبًا — جاري الإضافة' : 'Coming Soon'}
+                        {isAr ? 'قريبًا' : 'Soon'}
                       </span>
                     ) : isUnlocked ? (
                       <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 dark:text-emerald-400">
                         <CheckCircle2 className="h-3.5 w-3.5" />
-                        {isAr ? 'مفتوح لك' : 'Unlocked'}
+                        {isAr ? 'مفتوح' : 'Unlocked'}
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
-                        <Lock className="h-3.5 w-3.5" />
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold font-mono text-slate-600 dark:text-slate-300 tabular-nums">
+                        <Lock className="h-3.5 w-3.5 text-slate-400" />
                         {formatEgp(modPrice, locale)}
                       </span>
                     )}
                   </div>
 
-                  {/* Title & Description */}
-                  <div>
-                    <h3 className="text-lg font-extrabold text-[#0b2545] dark:text-white leading-snug">
-                      {isAr ? mod.nameAr : mod.nameEn}
-                    </h3>
-                    <p className="mt-2 text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                      {isAr ? mod.shortDescAr : mod.shortDescEn}
-                    </p>
+                  {/* Title & Concise Breakdown */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <h3 className="text-lg font-extrabold text-[#0b2545] dark:text-white leading-snug">
+                        {isAr ? mod.nameAr : mod.nameEn}
+                      </h3>
+                      {mod.isAvailable && (
+                        <span className="font-mono text-sm font-extrabold text-[#0b2545] dark:text-[#e2ac49] tabular-nums shrink-0">
+                          {mod.totalCount.toLocaleString('en-US')} {isAr ? 'سؤال' : 'Q'}
+                        </span>
+                      )}
+                    </div>
+                    {mod.isAvailable && (
+                      <p className="text-xs font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                        {formatCardStats(mod)}
+                      </p>
+                    )}
                   </div>
 
-                  {/* Stats Row for Available Modules */}
-                  {mod.isAvailable && (
-                    <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 p-3 text-center">
-                      <div>
-                        <div className="font-mono text-base font-extrabold text-[#0b2545] dark:text-white tabular-nums">
-                          {mod.totalCount}
-                        </div>
-                        <div className="text-[11px] text-slate-500">
-                          {isAr ? 'إجمالي' : 'Total'}
-                        </div>
-                      </div>
-                      <div className="border-x border-slate-200 dark:border-slate-800">
-                        <div className="font-mono text-base font-extrabold text-[#0b2545] dark:text-white tabular-nums">
-                          {mod.mcqCount}
-                        </div>
-                        <div className="text-[11px] text-slate-500">MCQ</div>
-                      </div>
-                      <div>
-                        <div className="font-mono text-base font-extrabold text-[#c2841a] dark:text-[#e2ac49] tabular-nums">
-                          {mod.meqCount}
-                        </div>
-                        <div className="text-[11px] text-slate-500">
-                          {isAr ? 'مقالي MEQ' : 'MEQ'}
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Subject Preview (when locked) OR Mastery Progress (when unlocked) */}
+                  {/* Sections preview OR SRS Mastery */}
                   {mod.isAvailable && isUnlocked ? (
-                    <div className="space-y-2 pt-1">
+                    <div className="space-y-1.5 pt-2">
                       <div className="flex items-center justify-between text-xs">
                         <span className="text-slate-500 dark:text-slate-400">
-                          {isAr ? 'إتقان الموديول (SRS)' : 'SRS Mastery'}
+                          {isAr ? 'نسبة الإتقان (SRS)' : 'SRS Mastery'}
                         </span>
                         <span className="font-mono font-bold text-[#0b2545] dark:text-white tabular-nums">
-                          {srsStats.mastered} / {mod.totalCount} ({masteredPct}%)
+                          {srsStats.mastered}/{mod.totalCount} ({masteredPct}%)
                         </span>
                       </div>
-                      <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                      <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                         <div
                           className="h-full rounded-full bg-emerald-500 transition-all"
                           style={{ width: `${Math.min(100, masteredPct)}%` }}
                         />
                       </div>
-                      <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                      <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
                         <span>
-                          {isAr ? `مستحق للمراجعة: ${srsStats.due}` : `Due: ${srsStats.due}`}
+                          {isAr ? `مستحق: ${srsStats.due}` : `Due: ${srsStats.due}`}
                         </span>
                         {best !== undefined && (
-                          <span className="font-mono font-semibold text-[#c2841a] dark:text-[#e2ac49]">
-                            {isAr ? `أعلى درجة: ${best}%` : `Best: ${best}%`}
+                          <span className="font-semibold text-[#c2841a] dark:text-[#e2ac49]">
+                            {isAr ? `أعلى نتيجة: ${best}%` : `Best: ${best}%`}
                           </span>
                         )}
                       </div>
                     </div>
                   ) : (
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      {mod.previewSections.map((sec) => (
-                        <span
-                          key={sec}
-                          className="rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-300"
-                        >
-                          {sec}
-                        </span>
-                      ))}
-                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed pt-1 line-clamp-2">
+                      {mod.previewSections.join(' · ')}
+                    </p>
                   )}
                 </div>
 
                 {/* Action Footer */}
-                <div className="mt-6 pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2">
-                  {!mod.isAvailable ? (
-                    <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-300 leading-relaxed">
-                      {isUnlocked
-                        ? isAr
-                          ? 'مشمول في باقتك — سيُفتح لك تلقائيًا فور رفع الأسئلة.'
-                          : 'Included in your bundle — unlocks automatically on upload.'
-                        : isAr
-                          ? 'يُفتح تلقائيًا لمشتركي باقة الفاينلز الشاملة (150 ج.م).'
-                          : 'Unlocks automatically with the 150 EGP Full Finals Bundle.'}
-                    </div>
-                  ) : isUnlocked ? (
-                    <div className="grid grid-cols-2 gap-2">
+                <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800">
+                  {isUnlocked ? (
+                    <div className="grid grid-cols-2 gap-2.5">
                       <button
                         type="button"
                         onClick={() => void openModule(mod, 'setup')}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0b2545] dark:bg-[#c88a1e] hover:bg-[#081c36] dark:hover:bg-[#b07716] px-3 py-2.5 text-xs font-bold text-white transition-colors"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0b2545] dark:bg-[#c88a1e] hover:bg-[#081c36] dark:hover:bg-[#b07716] px-3 py-2.5 text-xs font-bold text-white transition-colors whitespace-nowrap"
                       >
                         <Play className="h-3.5 w-3.5" />
                         <span>{isAr ? 'ابدأ الاختبار' : 'Start Quiz'}</span>
@@ -850,10 +967,10 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
                       <button
                         type="button"
                         onClick={() => void openModule(mod, 'review')}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-2.5 text-xs font-bold text-[#0b2545] dark:text-slate-100 transition-colors"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-2.5 text-xs font-bold text-[#0b2545] dark:text-slate-100 transition-colors whitespace-nowrap"
                       >
                         <BookOpen className="h-3.5 w-3.5" />
-                        <span>{isAr ? 'وضع المراجعة' : 'Study Mode'}</span>
+                        <span>{isAr ? 'المراجعة والبحث' : 'Study Mode'}</span>
                       </button>
                     </div>
                   ) : (
@@ -864,71 +981,250 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
                           onSubscribeProduct(mod.standaloneProductId);
                         }
                       }}
-                      className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-[#0b2545] dark:border-[#c88a1e] text-[#0b2545] dark:text-[#f0c775] hover:bg-[#0b2545] hover:text-white dark:hover:bg-[#c88a1e] dark:hover:text-white px-4 py-2.5 text-xs font-bold transition-colors"
+                      className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-[#0b2545] dark:border-[#c88a1e] text-[#0b2545] dark:text-[#f0c775] hover:bg-[#0b2545] hover:text-white dark:hover:bg-[#c88a1e] dark:hover:text-white px-4 py-2.5 text-xs font-bold transition-colors whitespace-nowrap"
                     >
                       <Lock className="h-3.5 w-3.5" />
                       <span>
                         {isAr
-                          ? `اشترك في هذا الموديول (${formatEgp(modPrice, locale)})`
-                          : `Unlock This Module (${formatEgp(modPrice, locale)})`}
+                          ? `اشترك (${formatEgp(modPrice, locale)})`
+                          : `Unlock (${formatEgp(modPrice, locale)})`}
                       </span>
                     </button>
                   )}
                 </div>
               </div>
             );
-          })}
-        </div>
+          };
 
-        {/* Full Finals All-Inclusive Bundle Banner (150 EGP — shown when user doesn't have all 3 modules yet) */}
-        {!allModulesUnlocked && (
-          <div className="rounded-2xl border border-[#0b2545] bg-[#0b2545] text-white p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-            <div className="space-y-2.5 max-w-2xl">
-              <div className="flex flex-wrap items-center gap-3 text-xs">
-                <span className="inline-flex items-center gap-1 font-bold text-[#f0c775]">
-                  <Sparkles className="h-3.5 w-3.5" />
-                  {isAr ? 'الباقة الشاملة للترم الأول · الأوفر' : 'All-Inclusive Finals Bundle · Best Value'}
-                </span>
-                <span className="font-mono font-bold text-emerald-300">
-                  {isAr ? 'وفّر 50 ج.م' : 'Save 50 EGP'}
-                </span>
-              </div>
-              <h2 className="text-xl sm:text-2xl font-extrabold text-white">
-                {isAr
-                  ? 'كل الموديولات (RES + BLL + CVS) + خطة الامتياز ولم المتراكم بـ 150 ج.م'
-                  : 'All 3 Modules (RES + BLL + CVS) + Study Plan for 150 EGP'}
-              </h2>
-              <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
-                {isAr
-                  ? 'بدل ما تشترك في كل موديول والخطة لوحدهم (200 ج.م)، افتح كل بنوك أسئلة الترم الأول الثلاثة (RES + BLL فورًا و CVS تلقائيًا فور إضافته) مع خطة الامتياز ولم المتراكم في باقة واحدة بـ 150 ج.م فقط.'
-                  : 'Instead of subscribing to each module and plan separately (200 EGP), unlock all 3 Term 1 QBank modules plus the complete Study & Catch-Up Plan in one bundle for 150 EGP.'}
-              </p>
-            </div>
-
-            <div className="flex flex-col sm:flex-row lg:flex-col items-start sm:items-center lg:items-end gap-3 shrink-0">
-              <div className="flex items-baseline gap-2.5">
-                <span className="font-mono text-3xl font-extrabold text-white tabular-nums">
-                  {formatEgp(finalsBundlePrice, locale)}
-                </span>
-                <span className="font-mono text-sm line-through text-slate-300 tabular-nums">
-                  {formatEgp(200, locale)}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => onSubscribeProduct('prod_bundle_y2_s1_finals')}
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#c88a1e] hover:bg-[#b07716] px-6 py-3 text-sm font-bold text-white transition-colors whitespace-nowrap"
+          const renderCompactSubjectRow = (mod: OfficialQBankModuleMeta) => {
+            const isUnlocked = unlockedModuleIds.includes(mod.id);
+            const modPrice = priceForProduct(mod.standaloneProductId, mod.defaultPriceEgp);
+            return (
+              <div
+                key={mod.id}
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 py-4 px-5 bg-white dark:bg-slate-900"
               >
-                <span>
-                  {isAr
-                    ? `اشترك في الباقة الشاملة (${formatEgp(finalsBundlePrice, locale)})`
-                    : `Get Full Bundle (${formatEgp(finalsBundlePrice, locale)})`}
-                </span>
-                <DirArrow className="h-4 w-4" />
-              </button>
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex items-center gap-2.5">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-extrabold tracking-wider text-[#0b2545] dark:text-slate-200">
+                      <span
+                        aria-hidden="true"
+                        className="h-2 w-2 rounded-full shrink-0"
+                        style={{ backgroundColor: mod.accentColor }}
+                      />
+                      {mod.code}
+                    </span>
+                    <h4 className="text-sm font-bold text-[#0b2545] dark:text-white truncate">
+                      {isAr ? mod.nameAr : mod.nameEn}
+                    </h4>
+                  </div>
+                  <p className="text-xs font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                    {formatCardStats(mod)}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  {isUnlocked ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void openModule(mod, 'setup')}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#0b2545] dark:bg-[#c88a1e] hover:bg-[#081c36] dark:hover:bg-[#b07716] px-3.5 py-2 text-xs font-bold text-white transition-colors whitespace-nowrap"
+                      >
+                        <Play className="h-3 w-3" />
+                        <span>{isAr ? 'ابدأ' : 'Quiz'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void openModule(mod, 'review')}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-2 text-xs font-bold text-[#0b2545] dark:text-slate-100 transition-colors whitespace-nowrap"
+                      >
+                        <BookOpen className="h-3 w-3" />
+                        <span>{isAr ? 'مراجعة' : 'Study'}</span>
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (mod.standaloneProductId) onSubscribeProduct(mod.standaloneProductId);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#0b2545] dark:border-[#c88a1e] text-[#0b2545] dark:text-[#f0c775] hover:bg-[#0b2545] hover:text-white dark:hover:bg-[#c88a1e] dark:hover:text-white px-3.5 py-2 text-xs font-bold transition-colors whitespace-nowrap font-mono tabular-nums"
+                    >
+                      <Lock className="h-3 w-3" />
+                      <span>{formatEgp(modPrice, locale)}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          };
+
+          return (
+            <div className="space-y-12">
+              {/* Year 2 Term 1 Section (3 Modules) */}
+              {(yearFilter === 'all' || yearFilter === 2) && (
+                <section className="space-y-5">
+                  <div className="flex flex-wrap items-end justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-bold text-[#c2841a] dark:text-[#e2ac49]">
+                        {isAr ? 'الفرقة الثانية · الترم الأول' : 'Year 2 · Term 1'}
+                      </p>
+                      <h2 className="text-xl font-extrabold text-[#0b2545] dark:text-white">
+                        {isAr ? '3 موديولات أساسية (RES · BLL · CVS)' : '3 Core Modules (RES · BLL · CVS)'}
+                      </h2>
+                    </div>
+                    <span className="font-mono text-xs font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
+                      {y2TotalCount.toLocaleString('en-US')} {isAr ? 'سؤال' : 'Questions'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-stretch">
+                    {y2Modules.map(renderModCard)}
+                  </div>
+
+                  {yearFilter === 2 && !allY2Unlocked && (
+                    <div className="rounded-2xl border border-[#0b2545] bg-[#0b2545] text-white p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+                      <div className="space-y-1 max-w-2xl">
+                        <p className="inline-flex items-center gap-1.5 text-xs font-bold text-[#f0c775]">
+                          <Sparkles className="h-3.5 w-3.5" />
+                          <span>
+                            {isAr ? 'باقة الفاينلز الشاملة · وفّر 50 ج.م' : 'Year 2 Complete Bundle · Save 50 EGP'}
+                          </span>
+                        </p>
+                        <h3 className="text-lg font-extrabold text-white">
+                          {isAr
+                            ? 'الـ 3 موديولات + خطة الامتياز كاملة في باقة واحدة'
+                            : 'All 3 Modules + Excellence Plan in one bundle'}
+                        </h3>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onSubscribeProduct('prod_bundle_y2_s1_finals')}
+                        className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#c88a1e] hover:bg-[#b07716] px-5 py-3 text-sm font-bold text-white transition-colors whitespace-nowrap shrink-0"
+                      >
+                        <span className="font-mono tabular-nums">
+                          {isAr
+                            ? `اشترك (${formatEgp(finalsBundlePrice, locale)})`
+                            : `Get Bundle (${formatEgp(finalsBundlePrice, locale)})`}
+                        </span>
+                        <DirArrow className="h-4 w-4" />
+                      </button>
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {/* Year 1 Term 1 Section (4 Core Modules + 2 Minor Subjects) */}
+              {(yearFilter === 'all' || yearFilter === 1) && (
+                <section className="space-y-5">
+                  <div className="flex flex-wrap items-end justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-bold text-[#0f4c5c] dark:text-[#5eead4]">
+                        {isAr ? 'الفرقة الأولى · الترم الأول' : 'Year 1 · Term 1'}
+                      </p>
+                      <h2 className="text-xl font-extrabold text-[#0b2545] dark:text-white">
+                        {isAr
+                          ? '4 موديولات (BBS1 · BBS2 · PEC · IC) + مادتين فرعيتين'
+                          : '4 Modules (BBS1 · BBS2 · PEC · IC) + 2 Minor Subjects'}
+                      </h2>
+                    </div>
+                    <span className="font-mono text-xs font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
+                      {y1TotalCount.toLocaleString('en-US')} {isAr ? 'سؤال' : 'Questions'}
+                    </span>
+                  </div>
+
+                  {/* Clean 2x2 grid for Arabic legibility */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch">
+                    {y1MainModules.map(renderModCard)}
+                  </div>
+
+                  {/* Compact horizontal rows for the 2 minor 15-Q subjects */}
+                  <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden divide-y divide-slate-100 dark:divide-slate-800">
+                    <div className="px-5 py-2.5 bg-slate-50 dark:bg-slate-950/60 text-xs font-bold text-slate-500 dark:text-slate-400">
+                      {isAr ? 'المواد الفرعية (2)' : 'Minor Subjects (2)'}
+                    </div>
+                    {y1Subjects.map(renderCompactSubjectRow)}
+                  </div>
+
+                  {yearFilter === 1 && !allY1Unlocked && (
+                    <div className="rounded-2xl border border-[#0f4c5c] bg-[#0f4c5c] text-white p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+                      <div className="space-y-1 max-w-2xl">
+                        <p className="inline-flex items-center gap-1.5 text-xs font-bold text-[#f0c775]">
+                          <Sparkles className="h-3.5 w-3.5" />
+                          <span>
+                            {isAr ? 'باقة سنة أولى الشاملة · وفّر 90 ج.م' : 'Year 1 Complete Bundle · Save 90 EGP'}
+                          </span>
+                        </p>
+                        <h3 className="text-lg font-extrabold text-white">
+                          {isAr
+                            ? 'كل الـ 4 موديولات + المادتين الفرعيتين (1,571 سؤال · 80 شريحة مصوّرة)'
+                            : 'All 4 Modules + 2 Subjects (1,571 Q · 80 Visual Slides)'}
+                        </h3>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onSubscribeProduct('prod_bundle_y1_s1_all')}
+                        className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#c88a1e] hover:bg-[#b07716] px-5 py-3 text-sm font-bold text-white transition-colors whitespace-nowrap shrink-0"
+                      >
+                        <span className="font-mono tabular-nums">
+                          {isAr
+                            ? `اشترك (${formatEgp(y1BundlePrice, locale)})`
+                            : `Get Bundle (${formatEgp(y1BundlePrice, locale)})`}
+                        </span>
+                        <DirArrow className="h-4 w-4" />
+                      </button>
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {/* Compact 2-column Bundle Comparison ONLY when viewing All */}
+              {yearFilter === 'all' && (!allY1Unlocked || !allY2Unlocked) && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+                  {!allY2Unlocked && (
+                    <div className="rounded-2xl border border-[#0b2545] bg-[#0b2545] text-white p-5 flex items-center justify-between gap-4">
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-bold text-[#f0c775]">
+                          {isAr ? 'باقة سنة ثانية الشاملة · وفّر 50 ج.م' : 'Year 2 Bundle · Save 50 EGP'}
+                        </p>
+                        <p className="text-sm font-extrabold truncate mt-0.5">
+                          {isAr ? 'RES + BLL + CVS + خطة الامتياز' : 'RES + BLL + CVS + Study Plan'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onSubscribeProduct('prod_bundle_y2_s1_finals')}
+                        className="rounded-lg bg-[#c88a1e] hover:bg-[#b07716] px-4 py-2 text-xs font-bold font-mono tabular-nums text-white whitespace-nowrap shrink-0"
+                      >
+                        {formatEgp(finalsBundlePrice, locale)}
+                      </button>
+                    </div>
+                  )}
+                  {!allY1Unlocked && (
+                    <div className="rounded-2xl border border-[#0f4c5c] bg-[#0f4c5c] text-white p-5 flex items-center justify-between gap-4">
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-bold text-[#f0c775]">
+                          {isAr ? 'باقة سنة أولى الشاملة · وفّر 90 ج.م' : 'Year 1 Bundle · Save 90 EGP'}
+                        </p>
+                        <p className="text-sm font-extrabold truncate mt-0.5">
+                          {isAr ? '4 موديولات + مادتين (1,571 سؤال)' : '4 Modules + 2 Subjects (1,571 Q)'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onSubscribeProduct('prod_bundle_y1_s1_all')}
+                        className="rounded-lg bg-[#c88a1e] hover:bg-[#b07716] px-4 py-2 text-xs font-bold font-mono tabular-nums text-white whitespace-nowrap shrink-0"
+                      >
+                        {formatEgp(y1BundlePrice, locale)}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* Recent Cloud Attempts Summary (if any) */}
         {attempts.length > 0 && (
@@ -1014,6 +1310,105 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
                 : 'Customize sections, question count, and study modes (Active Recall, High-Yield priority, or Timed Exam).'}
             </p>
           </div>
+
+          {/* Laplace Exam Odds Priority Table (RES & CVS — verified across past papers) */}
+          {activeLaplaceInfo && laplaceTopicCounts.length > 0 && (
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 overflow-hidden">
+              <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800">
+                <div className="min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowLaplacePanel((v) => !v)}
+                    className="text-xs font-extrabold text-[#0b2545] dark:text-white hover:underline underline-offset-4"
+                  >
+                    {isAr
+                      ? `ترتيب المواضيع بالامتحانات (Laplace's rule of succession — ${activeLaplaceInfo.papersCount} أوراق)`
+                      : `Exam Appearance Odds (Laplace's rule of succession — ${activeLaplaceInfo.papersCount} papers)`}
+                  </button>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    {isAr
+                      ? 'الاحتمالات من أوراق سابقة فقط — ادرس المنهج كاملًا وابدأ بالأعلى أولًا. اضغط أي موضوع للتدريب المباشر.'
+                      : 'Odds come from past papers only — study everything, top first. Click any topic for a focused drill.'}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const highQs = loadedQuestions.filter(
+                        (q) => getQuestionLaplaceTopic(activeMod.id, q)?.tier === 'high',
+                      );
+                      const pool = (mcqOnly ? highQs.filter((q) => q.type === 'mcq') : highQs);
+                      const shuffled = shuffleOn ? shuffleArray(pool) : pool;
+                      const chosen =
+                        questionLimit > 0 && shuffled.length > questionLimit
+                          ? shuffled.slice(0, questionLimit)
+                          : shuffled;
+                      void launchQuizSession({
+                        items: chosen.map((q) => ({ modId: activeMod.id, q })),
+                        titleAr: `${activeMod.code} · الأعلى احتمالًا (${activeLaplaceInfo.highOddsLabel})`,
+                        titleEn: `${activeMod.code} · Top Odds Topics (${activeLaplaceInfo.highOddsLabel})`,
+                        moduleId: activeMod.id,
+                        timed: timedModeOn,
+                        dailyReview: false,
+                        mode: timedModeOn ? 'timed' : 'practice',
+                      });
+                    }}
+                    className="rounded-lg bg-[#0b2545] dark:bg-[#c88a1e] hover:bg-[#081c36] dark:hover:bg-[#b07716] px-3 py-1.5 text-[11px] font-bold text-white transition-colors whitespace-nowrap"
+                  >
+                    {isAr
+                      ? `تدرّب على الأعلى (${activeLaplaceInfo.highOddsLabel})`
+                      : `Drill Top Tier (${activeLaplaceInfo.highOddsLabel})`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowLaplacePanel((v) => !v)}
+                    className="text-[11px] font-semibold text-slate-500 hover:text-[#0b2545] dark:hover:text-white px-1.5"
+                  >
+                    {showLaplacePanel ? (isAr ? 'إخفاء' : 'Hide') : (isAr ? 'عرض' : 'Show')}
+                  </button>
+                </div>
+              </div>
+
+              {showLaplacePanel && (
+                <div className="divide-y divide-slate-200/70 dark:divide-slate-800/80 max-h-72 overflow-y-auto">
+                  {laplaceTopicCounts.map(({ meta, questions: topicQs }) => {
+                    const dot =
+                      meta.tier === 'high' ? '🟢' : meta.tier === 'med' ? '🟡' : '🔴';
+                    const trendGlyph = meta.trend === 'up' ? '↑' : '↓';
+                    return (
+                      <button
+                        key={meta.key}
+                        type="button"
+                        onClick={() =>
+                          startLaplaceTopicQuiz(meta.key, meta.labelAr, meta.labelEn)
+                        }
+                        className="w-full px-4 py-2.5 text-start hover:bg-white dark:hover:bg-slate-900 transition-colors flex flex-wrap items-center justify-between gap-2 text-xs"
+                      >
+                        <span className="font-bold text-[#0b2545] dark:text-slate-100 truncate">
+                          {dot} {isAr ? meta.labelAr : meta.labelEn}
+                        </span>
+                        <span className="flex items-center gap-3 font-mono tabular-nums text-[11px] shrink-0">
+                          <span className="hidden sm:inline tracking-tighter text-[#0b2545] dark:text-[#e2ac49]">
+                            {formatLaplaceBar(meta.oddsPct)}
+                          </span>
+                          <span className="font-extrabold text-[#0b2545] dark:text-white">
+                            {meta.oddsPct}%
+                          </span>
+                          <span className="text-slate-500 dark:text-slate-400">
+                            {meta.k}/{meta.n} {trendGlyph}
+                          </span>
+                          <span className="text-slate-400">
+                            ({topicQs.length})
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Sections Multi-Select */}
           <div className="space-y-3">
@@ -1102,8 +1497,26 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
                 {(
                   [
                     ['all', isAr ? 'الكل' : 'All'],
-                    ['imp_first', isAr ? '⭐ الأهم أولاً' : '⭐ High First'],
-                    ['imp_only', isAr ? '⭐ الأهم فقط' : '⭐ High Only'],
+                    [
+                      'imp_first',
+                      activeLaplaceInfo
+                        ? isAr
+                          ? 'الأعلى أولًا'
+                          : 'Top Odds First'
+                        : isAr
+                          ? '⭐ الأهم أولاً'
+                          : '⭐ High First',
+                    ],
+                    [
+                      'imp_only',
+                      activeLaplaceInfo
+                        ? isAr
+                          ? `${activeLaplaceInfo.highOddsLabel} فقط`
+                          : `${activeLaplaceInfo.highOddsLabel} Only`
+                        : isAr
+                          ? '⭐ الأهم فقط'
+                          : '⭐ High Only',
+                    ],
                   ] as Array<[ImportanceFilter, string]>
                 ).map(([val, label]) => (
                   <button
@@ -1299,10 +1712,12 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
                 className={`rounded-md px-2.5 py-1 font-bold font-mono ${
                   isMeq
                     ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
-                    : 'bg-[#0b2545]/10 text-[#0b2545] dark:bg-sky-950/50 dark:text-sky-300'
+                    : q.ospe
+                      ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/50 dark:text-rose-300'
+                      : 'bg-[#0b2545]/10 text-[#0b2545] dark:bg-sky-950/50 dark:text-sky-300'
                 }`}
               >
-                {isMeq ? (isAr ? 'مقالي MEQ' : 'Essay MEQ') : 'MCQ'}
+                {isMeq ? (isAr ? 'مقالي MEQ' : 'Essay MEQ') : q.ospe ? 'OSPE' : 'MCQ'}
               </span>
               {imp === 3 && (
                 <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 px-2 py-0.5 font-bold text-amber-700 dark:text-amber-300">
@@ -1310,10 +1725,40 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
                   {isAr ? 'عالي الأهمية' : 'High-Yield'}
                 </span>
               )}
+              {(() => {
+                const lt = getQuestionLaplaceTopic(currentItem.modId, q);
+                if (!lt) return null;
+                const dot = lt.tier === 'high' ? '🟢' : lt.tier === 'med' ? '🟡' : '🔴';
+                return (
+                  <span className="font-mono text-[11px] font-bold text-slate-600 dark:text-slate-300 tabular-nums">
+                    {dot} {lt.oddsPct}% ({lt.k}/{lt.n})
+                  </span>
+                );
+              })()}
               {q.src && (
                 <span className="text-[11px] text-slate-400 ms-auto">{q.src}</span>
               )}
             </div>
+
+            {/* OSPE Slide Image (Tap to Zoom) */}
+            {q.img && (
+              <button
+                type="button"
+                onClick={() => setZoomedImage({ src: q.img!, alt: q.q })}
+                className="group relative block w-full overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-[#c88a1e]"
+                aria-label={isAr ? 'تكبير صورة السؤال' : 'Zoom question image'}
+              >
+                <img
+                  src={q.img}
+                  alt={q.q}
+                  className="mx-auto max-h-80 w-full object-contain bg-white dark:bg-slate-950"
+                />
+                <span className="inline-flex items-center gap-1 rounded-lg bg-slate-900/75 px-2.5 py-1 text-[11px] font-semibold text-white absolute bottom-2 end-2 opacity-90 group-hover:opacity-100 transition-opacity">
+                  <ZoomIn className="h-3.5 w-3.5" />
+                  {isAr ? 'اضغط للتكبير' : 'Tap to zoom'}
+                </span>
+              </button>
+            )}
 
             {/* Stem (Medical questions are English, LTR aligned cleanly) */}
             <div
@@ -1569,6 +2014,30 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
             </div>
           </div>
         </div>
+
+        {zoomedImage && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setZoomedImage(null)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-4 backdrop-blur-xs"
+          >
+            <button
+              type="button"
+              onClick={() => setZoomedImage(null)}
+              aria-label={isAr ? 'إغلاق الصورة' : 'Close image'}
+              className="absolute top-4 end-4 inline-flex h-10 w-10 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25 transition-colors"
+            >
+              <X className="h-5 w-5" />
+            </button>
+            <img
+              src={zoomedImage.src}
+              alt={zoomedImage.alt}
+              onClick={(e) => e.stopPropagation()}
+              className="max-h-[88vh] max-w-[94vw] rounded-xl bg-white object-contain shadow-2xl"
+            />
+          </div>
+        )}
       </div>
     );
   }
@@ -1690,8 +2159,21 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
                 >
                   <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
                     <span className="font-semibold">{q.sec}</span>
-                    <span className="font-mono">{q.type.toUpperCase()}</span>
+                    <span className="font-mono">{q.ospe ? 'OSPE' : q.type.toUpperCase()}</span>
                   </div>
+                  {q.img && (
+                    <button
+                      type="button"
+                      onClick={() => setZoomedImage({ src: q.img!, alt: q.q })}
+                      className="block w-full overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                    >
+                      <img
+                        src={q.img}
+                        alt={q.q}
+                        className="mx-auto max-h-60 w-full object-contain"
+                      />
+                    </button>
+                  )}
                   <p dir="ltr" className="text-sm font-bold text-[#0b2545] dark:text-white text-left">
                     {q.q}
                   </p>
@@ -1722,6 +2204,30 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {zoomedImage && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setZoomedImage(null)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-4 backdrop-blur-xs"
+          >
+            <button
+              type="button"
+              onClick={() => setZoomedImage(null)}
+              aria-label={isAr ? 'إغلاق الصورة' : 'Close image'}
+              className="absolute top-4 end-4 inline-flex h-10 w-10 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25 transition-colors"
+            >
+              <X className="h-5 w-5" />
+            </button>
+            <img
+              src={zoomedImage.src}
+              alt={zoomedImage.alt}
+              onClick={(e) => e.stopPropagation()}
+              className="max-h-[88vh] max-w-[94vw] rounded-xl bg-white object-contain shadow-2xl"
+            />
           </div>
         )}
       </div>
@@ -1818,17 +2324,45 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
             </div>
 
             <div className="md:col-span-2">
-              <button
-                type="button"
-                onClick={() => setReviewHighYieldOnly((v) => !v)}
-                className={`w-full rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${
-                  reviewHighYieldOnly
-                    ? 'border-[#c2841a] bg-[#c2841a] text-white'
-                    : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                }`}
-              >
-                {isAr ? '⭐ الأهم فقط' : '⭐ High-Yield'}
-              </button>
+              {activeLaplaceInfo ? (
+                <select
+                  value={reviewLaplaceTier}
+                  onChange={(e) => {
+                    setReviewLaplaceTier(e.target.value as 'all' | LaplaceTier);
+                    setReviewVisibleCount(40);
+                  }}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs font-bold text-slate-700 dark:text-slate-200"
+                >
+                  <option value="all">{isAr ? 'كل الاحتمالات' : 'All Odds'}</option>
+                  <option value="high">
+                    {isAr
+                      ? `🟢 أعلى (${activeLaplaceInfo.highOddsLabel})`
+                      : `🟢 High (${activeLaplaceInfo.highOddsLabel})`}
+                  </option>
+                  <option value="med">
+                    {isAr
+                      ? `🟡 متوسط (${activeLaplaceInfo.medOddsLabel})`
+                      : `🟡 Med (${activeLaplaceInfo.medOddsLabel})`}
+                  </option>
+                  <option value="low">
+                    {isAr
+                      ? `🔴 أقل (${activeLaplaceInfo.lowOddsLabel})`
+                      : `🔴 Low (${activeLaplaceInfo.lowOddsLabel})`}
+                  </option>
+                </select>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setReviewHighYieldOnly((v) => !v)}
+                  className={`w-full rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${
+                    reviewHighYieldOnly
+                      ? 'border-[#c2841a] bg-[#c2841a] text-white'
+                      : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  {isAr ? '⭐ الأهم فقط' : '⭐ High-Yield'}
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -1854,13 +2388,47 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
                     <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 font-semibold text-slate-600 dark:text-slate-300">
                       {q.sec || 'عام'}
                     </span>
+                    {q.ospe && (
+                      <span className="rounded-md bg-rose-100 dark:bg-rose-950/50 px-2 py-0.5 font-mono font-bold text-rose-800 dark:text-rose-300">
+                        OSPE
+                      </span>
+                    )}
                     {imp === 3 && (
                       <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 font-bold text-amber-700 dark:text-amber-300">
                         <Star className="h-3 w-3 fill-current" />
                         {isAr ? 'عالي الأهمية' : 'High-Yield'}
                       </span>
                     )}
+                    {(() => {
+                      const lt = getQuestionLaplaceTopic(activeMod.id, q);
+                      if (!lt) return null;
+                      const dot = lt.tier === 'high' ? '🟢' : lt.tier === 'med' ? '🟡' : '🔴';
+                      return (
+                        <span className="font-mono text-[11px] font-bold text-slate-600 dark:text-slate-300 tabular-nums">
+                          {dot} {lt.oddsPct}% · {lt.k}/{lt.n}
+                        </span>
+                      );
+                    })()}
                   </div>
+
+                  {q.img && (
+                    <button
+                      type="button"
+                      onClick={() => setZoomedImage({ src: q.img!, alt: q.q })}
+                      className="group relative block w-full overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                    >
+                      <img
+                        src={q.img}
+                        alt={q.q}
+                        loading="lazy"
+                        className="mx-auto max-h-64 w-full object-contain"
+                      />
+                      <span className="inline-flex items-center gap-1 rounded-lg bg-slate-900/75 px-2 py-0.5 text-[11px] font-semibold text-white absolute bottom-2 end-2 opacity-90 group-hover:opacity-100 transition-opacity">
+                        <ZoomIn className="h-3 w-3" />
+                        {isAr ? 'تكبير' : 'Zoom'}
+                      </span>
+                    </button>
+                  )}
 
                   <p
                     dir="ltr"
@@ -1925,6 +2493,30 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
             )}
           </div>
         </div>
+
+        {zoomedImage && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setZoomedImage(null)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-4 backdrop-blur-xs"
+          >
+            <button
+              type="button"
+              onClick={() => setZoomedImage(null)}
+              aria-label={isAr ? 'إغلاق الصورة' : 'Close image'}
+              className="absolute top-4 end-4 inline-flex h-10 w-10 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25 transition-colors"
+            >
+              <X className="h-5 w-5" />
+            </button>
+            <img
+              src={zoomedImage.src}
+              alt={zoomedImage.alt}
+              onClick={(e) => e.stopPropagation()}
+              className="max-h-[88vh] max-w-[94vw] rounded-xl bg-white object-contain shadow-2xl"
+            />
+          </div>
+        )}
       </div>
     );
   }

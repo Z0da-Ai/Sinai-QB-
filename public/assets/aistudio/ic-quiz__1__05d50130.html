@@ -1,0 +1,819 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f766e">
+<meta name="description" content="بنك أسئلة موديولات الدم والتنفس والقلب — MCQ و MEQ مع شرح لكل إجابة صحيحة ومراجعة متباعدة.">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="كويز المذاكرة">
+<title>كويز — IC</title>
+<style>
+  :root{
+    --bg:#f2f6fb; --card:#ffffff; --ink:#16243a; --muted:#6b7a90;
+    --brand:#0f766e; --brand2:#0d9488; --brand-soft:#e6f4f2;
+    --ok:#15803d; --ok-bg:#e8f7ee; --bad:#b91c1c; --bad-bg:#fdecec;
+    --line:#dfe7f1; --shadow:0 6px 22px rgba(20,40,70,.08);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--ink);
+    font-family:"Segoe UI",Tahoma,"Noto Kufi Arabic",Arial,sans-serif;line-height:1.65}
+  body{padding-bottom:40px}
+  .wrap{max-width:900px;margin:0 auto;padding:18px 14px}
+  header.top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0 18px}
+  header.top h1{font-size:1.5rem;margin:0}
+  header.top p{margin:2px 0 0;color:var(--muted);font-size:.92rem}
+  .badge{background:var(--brand-soft);color:var(--brand);padding:4px 10px;border-radius:999px;font-size:.8rem;font-weight:700;white-space:nowrap}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(255px,1fr));gap:14px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:var(--shadow)}
+  .btn.dl{text-decoration:none;display:inline-flex;align-items:center;gap:4px}
+  .mod-card{display:flex;flex-direction:column;gap:8px;cursor:pointer;transition:transform .12s ease, box-shadow .12s}
+  .mod-card:hover{transform:translateY(-2px)}
+  .mod-head{display:flex;align-items:center;gap:10px}
+  .mod-icon{font-size:1.7rem}
+  .mod-name{font-weight:800;font-size:1.06rem}
+  .mod-meta{color:var(--muted);font-size:.88rem}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .btn{border:0;border-radius:12px;padding:10px 18px;font-size:.95rem;font-weight:700;cursor:pointer;font-family:inherit;transition:opacity .12s}
+  .btn:hover{opacity:.92}
+  .btn.primary{background:var(--brand);color:#fff}
+  .btn.soft{background:var(--brand-soft);color:var(--brand)}
+  .btn.ghost{background:transparent;color:var(--muted);border:1px solid var(--line)}
+  .btn.good{background:var(--ok);color:#fff}
+  .btn.bad{background:var(--bad);color:#fff}
+  .btn:disabled{opacity:.5;cursor:default}
+  .hidden{display:none !important}
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;font-size:.86rem;cursor:pointer;font-family:inherit;user-select:none}
+  .chip.on{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:700}
+  .label{font-weight:800;margin:16px 0 8px;font-size:.98rem}
+  .seg{display:flex;gap:8px;flex-wrap:wrap}
+  .seg .chip{border-radius:10px}
+  .switch{display:inline-flex;align-items:center;gap:8px;cursor:pointer;user-select:none}
+  .switch input{width:18px;height:18px;accent-color:var(--brand)}
+  progress{width:100%;height:10px;border-radius:99px;overflow:hidden;border:0;background:#e3eaf3}
+  progress::-webkit-progress-bar{background:#e3eaf3}
+  progress::-webkit-progress-value{background:linear-gradient(90deg,var(--brand),var(--brand2))}
+  .q-top{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:.88rem;margin-bottom:8px;gap:8px;flex-wrap:wrap}
+  .tag{background:#eef2f8;color:#42546f;border-radius:8px;padding:2px 9px;font-size:.78rem}
+  .tag.meq{background:#fff3e0;color:#9a5b00}
+  .q-text{font-size:1.12rem;font-weight:700;margin:12px 0 14px;white-space:pre-wrap}
+  .opts{display:flex;flex-direction:column;gap:10px}
+  .opt{display:flex;gap:10px;align-items:flex-start;text-align:right;background:#fff;border:2px solid var(--line);border-radius:13px;
+    padding:11px 13px;cursor:pointer;font-family:inherit;font-size:1rem;color:var(--ink);line-height:1.55;transition:border-color .1s,background .1s}
+  .opt:hover:not(.locked){border-color:var(--brand2);background:#f7fcfc}
+  .opt .let{flex:0 0 28px;height:28px;border-radius:50%;background:#eef2f8;color:#42546f;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:.9rem;margin-top:1px}
+  .opt.correct{border-color:var(--ok);background:var(--ok-bg)}
+  .opt.correct .let{background:var(--ok);color:#fff}
+  .opt.wrong{border-color:var(--bad);background:var(--bad-bg)}
+  .opt.wrong .let{background:var(--bad);color:#fff}
+  .opt.locked{cursor:default}
+  .fb{margin-top:14px;border-radius:12px;padding:12px 14px;font-size:.96rem}
+  .fb.ok{background:var(--ok-bg);color:#14532d;border:1px solid #b7e4c7}
+  .fb.bad{background:var(--bad-bg);color:#7f1d1d;border:1px solid #f5c2c2}
+  .fb b{font-weight:800}
+  .fb .expl{margin-top:6px;color:#334155;font-size:.92rem}
+  .qfoot{display:flex;justify-content:flex-end;margin-top:16px}
+  .score-big{font-size:2.6rem;font-weight:900;color:var(--brand);text-align:center;margin:14px 0 2px}
+  .score-sub{text-align:center;color:var(--muted);margin-bottom:8px}
+  .review-item{border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:12px;background:#fff}
+  .review-item .rq{font-weight:800;margin-bottom:8px;white-space:pre-wrap}
+  .pill{display:inline-block;border-radius:8px;padding:2px 9px;font-size:.82rem;font-weight:700;margin:2px 0}
+  .pill.bad{background:var(--bad-bg);color:var(--bad)}
+  .pill.ok{background:var(--ok-bg);color:var(--ok)}
+  details.rev{border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-top:10px;background:#fff}
+  details.rev summary{cursor:pointer;font-weight:700;white-space:pre-wrap}
+  details.rev .a{margin-top:8px;color:var(--ok);font-weight:700}
+  .back-btn{background:none;border:0;color:var(--brand);font-weight:800;cursor:pointer;font-family:inherit;font-size:.95rem;padding:4px}
+  .empty{color:var(--muted);text-align:center;padding:30px}
+  footer.note{color:var(--muted);font-size:.8rem;text-align:center;margin-top:26px}
+  .q-img{display:block;max-width:100%;max-height:46vh;margin:0 auto 12px;border-radius:12px;border:1px solid var(--line);background:#fff}
+  .q-img.small{max-height:32vh;margin:8px 0}
+  /* MEQ */
+  .meq-reveal{display:flex;flex-direction:column;gap:10px}
+  .reveal-btn{background:#fff3e0;color:#9a5b00;border:2px solid #f3d29a;border-radius:13px;padding:12px 14px;font-family:inherit;font-size:1rem;font-weight:800;cursor:pointer;text-align:center}
+  .model-answer{background:#fbfcff;border:1px solid var(--line);border-right:4px solid var(--brand2);border-radius:12px;padding:12px 14px;white-space:pre-wrap;font-size:.97rem;line-height:1.75;max-height:55vh;overflow:auto}
+  .model-title{font-weight:800;color:var(--brand);margin-bottom:6px}
+  .selfgrade{margin-top:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  .selfgrade .hint{color:var(--muted);font-size:.88rem;width:100%}
+  .tag.imp{background:#fff7df;color:#8a5a00;font-weight:700}
+  .sr-panel{margin-bottom:14px}
+  .sr-row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0;border-top:1px dashed var(--line);margin-top:10px}
+  .sr-row .btn{padding:8px 14px;font-size:.88rem}
+  .recall-box{display:flex;flex-direction:column;gap:10px;background:#f7fbff;border:2px dashed #b9d6ef;border-radius:13px;padding:12px}
+  .recall-hint{font-size:.92rem;color:#2c5282;font-weight:700}
+  .recall-area{border:1px solid var(--line);border-radius:10px;padding:9px 11px;font-family:inherit;font-size:.95rem;resize:vertical}
+  .srs-next{margin-top:8px;font-size:.86rem;color:var(--muted);font-weight:600}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>📝 كويز المراجعة التفاعلي</h1>
+      <p>موديول الدم • موديول التنفس • موديول القلب • موديول القلب والأوعية — MCQ و MEQ</p>
+    </div>
+    <div class="row" style="gap:8px;justify-content:flex-end">
+      <button class="btn soft hidden" id="installBtn" style="white-space:nowrap">⬇️ تثبيت التطبيق</button>
+      <span class="badge" id="totalBadge"></span>
+    </div>
+  </header>
+
+  <!-- HOME -->
+  <section id="home">
+    <div class="card sr-panel">
+      <div class="row" style="justify-content:space-between">
+        <div>
+          <b>📅 التكرار المتباعد — مراجعة اليوم</b>
+          <div class="mod-meta" id="srSummary"></div>
+        </div>
+        <button class="btn primary" id="srStartAll">ابدأ مراجعة اليوم</button>
+      </div>
+      <div id="srMods"></div>
+    </div>
+    <div class="grid" id="moduleGrid"></div>
+    <footer class="note">الأسئلة والإجابات مسحوبة من ملفاتك. أسئلة MEQ تظهر بنموذج الإجابة وتقيّم نفسك بنفسك. التكرار المتباعد بيرجّع لك كل سؤال في الوقت المناسب، ووضع الاسترجاع النشط يخليك تفكر قبل ما تشوف الاختيارات.</footer>
+  </section>
+
+  <!-- SETUP -->
+  <section id="setup" class="hidden">
+    <button class="back-btn" id="setupBack">→ العودة للرئيسية</button>
+    <div class="card" style="margin-top:10px">
+      <h2 id="setupTitle" style="margin:4px 0 2px"></h2>
+      <p class="mod-meta" id="setupMeta"></p>
+      <div class="label">اختر الأقسام / المواد (اضغط لاختيار/إلغاء):</div>
+      <div class="chips" id="sectionChips"></div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn ghost" id="allSecsBtn">تحديد الكل</button>
+        <button class="btn ghost" id="noSecsBtn">إلغاء الكل</button>
+      </div>
+      <div class="label">عدد الأسئلة في الاختبار:</div>
+      <div class="seg" id="countSeg"></div>
+      <div class="label">ترتيب الأسئلة:</div>
+      <div class="row">
+        <label class="switch"><input type="checkbox" id="shuffleChk" checked> ترتيب عشوائي</label>
+        <label class="switch"><input type="checkbox" id="onlyMcqChk"> أسئلة MCQ فقط (بدون MEQ)</label>
+      </div>
+      <div class="label">التركيز على الأهم:</div>
+      <div class="seg" id="focusSeg"></div>
+      <div class="row" style="margin-top:10px">
+        <label class="switch"><input type="checkbox" id="recallChk" checked> وضع الاسترجاع النشط: فكّر/اكتب الإجابة قبل ما تشوف الاختيارات</label>
+      </div>
+      <div class="row" style="margin-top:20px">
+        <button class="btn primary" id="startBtn">ابدأ الاختبار</button>
+        <button class="btn soft" id="reviewBtn">وضع المراجعة (كل الأسئلة بالإجابات)</button>
+      </div>
+      <p class="mod-meta" id="pickInfo" style="margin-top:10px"></p>
+    </div>
+  </section>
+
+  <!-- QUIZ -->
+  <section id="quiz" class="hidden">
+    <div class="card">
+      <div class="q-top">
+        <span id="qCounter"></span>
+        <span><span class="badge" id="scoreBadge"></span></span>
+      </div>
+      <progress id="qProgress" value="0" max="100"></progress>
+      <div class="q-top" style="margin-top:12px">
+        <span id="qTags"></span>
+        <button class="back-btn" id="quitBtn">إنهاء الخروج</button>
+      </div>
+      <img id="qImg" class="q-img hidden" alt="صورة السؤال">
+      <div class="q-text" id="qText"></div>
+      <div class="opts" id="qOpts"></div>
+      <div class="fb hidden" id="qFb"></div>
+      <div class="qfoot">
+        <button class="btn primary hidden" id="nextBtn">السؤال التالي ⬅</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- RESULT -->
+  <section id="result" class="hidden">
+    <div class="card">
+      <div class="score-big" id="resScore"></div>
+      <div class="score-sub" id="resSub"></div>
+      <div class="mod-meta" id="resSrs" style="text-align:center"></div>
+      <div class="row" style="justify-content:center;margin-top:14px">
+        <button class="btn primary" id="retryBtn">إعادة الاختبار</button>
+        <button class="btn soft" id="wrongToggle">مراجعة الأخطاء</button>
+        <button class="btn ghost" id="homeBtn">الرئيسية</button>
+      </div>
+    </div>
+    <div id="wrongList"></div>
+  </section>
+
+  <!-- REVIEW -->
+  <section id="review" class="hidden">
+    <button class="back-btn" id="reviewBack">→ العودة للرئيسية</button>
+    <div class="card" style="margin-top:10px">
+      <h2 id="reviewTitle" style="margin:4px 0"></h2>
+      <p class="mod-meta">اضغط على أي سؤال لعرض الإجابة الصحيحة أو نموذج الإجابة.</p>
+    </div>
+    <div id="reviewList"></div>
+  </section>
+</div>
+
+<script>
+const QUIZ_DATA = {"modules":[{"id":"ic","name":"IC","icon":"🧠","questions":[{"q":"1- Which prefix means \"around\" or \"surrounding\"?","o":[{"l":"A","t":"sub-"},{"l":"B","t":"peri-"},{"l":"C","t":"intra-"},{"l":"D","t":"dys-"}],"a":"B","e":"البادئة peri- تعني \"حول/حول\".","src":"IC 25-26.docx","type":"mcq","id":1,"sec":"IC"},{"q":"2- Which suffix indicates inflammation?","o":[{"l":"A","t":"-ectomy"},{"l":"B","t":"-algia"},{"l":"C","t":"-itis"},{"l":"D","t":"-osis"}],"a":"C","e":"اللاحقة -itis تشير إلى التهاب.","src":"IC 25-26.docx","type":"mcq","id":2,"sec":"IC"},{"q":"3- The root word \"nephr/o\" refers to the:","o":[{"l":"A","t":"Nerve"},{"l":"B","t":"Kidney"},{"l":"C","t":"Joint"},{"l":"D","t":"Muscle"}],"a":"B","e":"nephr/o تعني كلية.","src":"IC 25-26.docx","type":"mcq","id":3,"sec":"IC"},{"q":"4- Which term means \"toward the head\"?","o":[{"l":"A","t":"Caudal"},{"l":"B","t":"Distal"},{"l":"C","t":"Cephalic"},{"l":"D","t":"Ventral"}],"a":"C","e":"Cephalic تعني باتجاه الرأس.","src":"IC 25-26.docx","type":"mcq","id":4,"sec":"IC"},{"q":"5- What does \"hepatomegaly\" mean?","o":[{"l":"A","t":"Inflammation of the liver"},{"l":"B","t":"Cancer of the liver"},{"l":"C","t":"Enlargement of the liver"},{"l":"D","t":"Hardening of the liver"}],"a":"C","e":"hepatomegaly = تضخم الكبد.","src":"IC 25-26.docx","type":"mcq","id":5,"sec":"IC"},{"q":"6- The term \"Osteoporosis\" literally means:","o":[{"l":"A","t":"Bone inflammation"},{"l":"B","t":"Porous bones"},{"l":"C","t":"Bone fracture"},{"l":"D","t":"Bone tumor"}],"a":"B","e":"osteoporosis = عظام مسامية (porous).","src":"IC 25-26.docx","type":"mcq","id":6,"sec":"IC"},{"q":"7- \"Atherosclerosis\" is a condition involving:","o":[{"l":"A","t":"Hardening of the veins"},{"l":"B","t":"Hardening of the arteries due to plaque buildup"},{"l":"C","t":"Inflammation of the joints"},{"l":"D","t":"Narrowing of the bronchi"}],"a":"B","e":"atherosclerosis = تصلب الشرايين بسبب تراكم اللويحات.","src":"IC 25-26.docx","type":"mcq","id":7,"sec":"IC"},{"q":"8- What does \"dyspnea\" mean?","o":[{"l":"A","t":"Normal breathing"},{"l":"B","t":"Rapid breathing"},{"l":"C","t":"Painful or difficult breathing"},{"l":"D","t":"Cessation of breathing"}],"a":"C","e":"dyspnea = صعوبة/ألم في التنفس.","src":"IC 25-26.docx","type":"mcq","id":8,"sec":"IC"},{"q":"9- \"Electrocardiography\" is the process of:","o":[{"l":"A","t":"Recording electrical activity of the brain"},{"l":"B","t":"Recording electrical activity of the heart"},{"l":"C","t":"Recording electrical activity of muscles"},{"l":"D","t":"X-ray imaging of blood vessels"}],"a":"B","e":"electrocardiography = تسجيل النشاط الكهربائي للقلب.","src":"IC 25-26.docx","type":"mcq","id":9,"sec":"IC"},{"q":"10- What is \"radiography\"?","o":[{"l":"A","t":"Ultrasound imaging"},{"l":"B","t":"Imaging using magnetic fields"},{"l":"C","t":"Imaging using X-rays"},{"l":"D","t":"Imaging using sound waves"}],"a":"C","e":"radiography = تصوير باستخدام الأشعة السينية.","src":"IC 25-26.docx","type":"mcq","id":10,"sec":"IC"},{"q":"11- The term \"tomy\" in \"gastrotomy\" means:","o":[{"l":"A","t":"Surgical removal"},{"l":"B","t":"Incision into"},{"l":"C","t":"Surgical repair"},{"l":"D","t":"Creation of an opening"}],"a":"B","e":"tomy = شق/قطع (incision).","src":"IC 25-26.docx","type":"mcq","id":11,"sec":"IC"},{"q":"12- The term \"arthroscopy\" involves:","o":[{"l":"A","t":"X-ray of a joint"},{"l":"B","t":"Visual examination of a joint interior"},{"l":"C","t":"Surgical repair of cartilage"},{"l":"D","t":"Removal of bone fragments"}],"a":"B","e":"arthroscopy = فحص بصري لداخل المفصل.","src":"IC 25-26.docx","type":"mcq","id":12,"sec":"IC"},{"q":"13- \"Cholecystectomy\" is the surgical removal of the:","o":[{"l":"A","t":"Appendix"},{"l":"B","t":"Gallbladder"},{"l":"C","t":"Spleen"},{"l":"D","t":"Kidney"}],"a":"B","e":"cholecystectomy = استئصال المرارة.","src":"IC 25-26.docx","type":"mcq","id":13,"sec":"IC"},{"q":"14- The term \"dysphagia\" means:","o":[{"l":"A","t":"Difficulty speaking"},{"l":"B","t":"Difficulty swallowing"},{"l":"C","t":"Difficulty breathing"},{"l":"D","t":"Difficulty writing"}],"a":"B","e":"dysphagia = صعوبة في البلع.","src":"IC 25-26.docx","type":"mcq","id":14,"sec":"IC"},{"q":"15- What is \"nephrectomy\"?","o":[{"l":"A","t":"Surgical removal of a kidney"},{"l":"B","t":"Incision into a kidney"},{"l":"C","t":"Kidney repair"},{"l":"D","t":"Kidney biopsy"}],"a":"A","e":"nephrectomy = استئصال كلية.","src":"IC 25-26.docx","type":"mcq","id":15,"sec":"IC"},{"q":"16- What does \"tracheostomy\" mean?","o":[{"l":"A","t":"Surgical removal of the trachea"},{"l":"B","t":"Incision into the trachea"},{"l":"C","t":"Creation of an opening into the trachea"},{"l":"D","t":"Repair of the trachea"}],"a":"C","e":"tracheostomy = إحداث فتحة في القصبة.","src":"IC 25-26.docx","type":"mcq","id":16,"sec":"IC"},{"q":"17- What is \"prophylaxis\"?","o":[{"l":"A","t":"Treatment of an existing disease"},{"l":"B","t":"Prevention of disease"},{"l":"C","t":"Diagnosis of disease"},{"l":"D","t":"Study of disease"}],"a":"B","e":"prophylaxis = الوقاية من المرض.","src":"IC 25-26.docx","type":"mcq","id":17,"sec":"IC"},{"q":"18- What does the root word \"cyan/o\" refer to?","o":[{"l":"A","t":"Blue"},{"l":"B","t":"White"},{"l":"C","t":"Red"},{"l":"D","t":"Black"}],"a":"A","e":"cyan/o = أزرق.","src":"IC 25-26.docx","type":"mcq","id":18,"sec":"IC"},{"q":"19- What does the root word \"leuk/o\" refer to?","o":[{"l":"A","t":"Red"},{"l":"B","t":"Blue"},{"l":"C","t":"Green"},{"l":"D","t":"White"}],"a":"D","e":"leuk/o = أبيض.","src":"IC 25-26.docx","type":"mcq","id":19,"sec":"IC"},{"q":"20- What does \"tachycardia\" mean?","o":[{"l":"A","t":"Slow heart rate"},{"l":"B","t":"Irregular heart rhythm"},{"l":"C","t":"Normal heart rate"},{"l":"D","t":"Rapid heart rate"}],"a":"D","e":"tachycardia = تسارع القلب.","src":"IC 25-26.docx","type":"mcq","id":20,"sec":"IC"},{"q":"21- \"Polyuria\" describes:","o":[{"l":"A","t":"Excessive urine output"},{"l":"B","t":"Decreased urine output"},{"l":"C","t":"Normal urine output"},{"l":"D","t":"Painful urination"}],"a":"A","e":"polyuria = إدرار بول مفرط.","src":"IC 25-26.docx","type":"mcq","id":21,"sec":"IC"},{"q":"22- The term \"rhinitis\" is an inflammation of the:","o":[{"l":"A","t":"Sinuses"},{"l":"B","t":"Throat"},{"l":"C","t":"Ear"},{"l":"D","t":"Nose"}],"a":"D","e":"rhinitis = التهاب الأنف.","src":"IC 25-26.docx","type":"mcq","id":22,"sec":"IC"},{"q":"23- \"Dysuria\" describes:","o":[{"l":"A","t":"Painful or difficult urination"},{"l":"B","t":"Excessive urination"},{"l":"C","t":"Absence of urination"},{"l":"D","t":"Frequent urination"}],"a":"A","e":"dysuria = ألم/صعوبة في التبول.","src":"IC 25-26.docx","type":"mcq","id":23,"sec":"IC"},{"q":"24- What does \"orthopedics\" deal with?","o":[{"l":"A","t":"Digestive disorders"},{"l":"B","t":"Skin diseases"},{"l":"C","t":"Mental health disorders"},{"l":"D","t":"Disorders of the musculoskeletal system"}],"a":"D","e":"orthopedics = اضطرابات الجهاز العضلي الهيكلي.","src":"IC 25-26.docx","type":"mcq","id":24,"sec":"IC"},{"q":"25- Deconstruct \"hypertension\":","o":[{"l":"A","t":"Hyper- (excessive) + tens/o (tension/pressure) + -ion (process/condition) = condition of excessive pressure"},{"l":"B","t":"Hyper- (deficient) + tens/o (tension/pressure) + -ion (process/condition) = condition of deficient pressure"},{"l":"C","t":"Hyper- (normal) + tens/o (tension/pressure) + -ion (process/condition) = condition of normal pressure"},{"l":"D","t":"Hyper- (below) + tens/o (tension/pressure) + -ion (process/condition) = condition of below normal pressure"}],"a":"A","e":"hypertension = حالة ضغط مرتفع.","src":"IC 25-26.docx","type":"mcq","id":25,"sec":"IC"},{"q":"26- Which term describes inflammation of a tendon?","o":[{"l":"A","t":"Osteitis"},{"l":"B","t":"Arthritis"},{"l":"C","t":"Myositis"},{"l":"D","t":"Tendinitis"}],"a":"D","e":"tendinitis = التهاب الوتر.","src":"IC 25-26.docx","type":"mcq","id":26,"sec":"IC"},{"q":"27- Which term means paralysis of one side of the body?","o":[{"l":"A","t":"Hemiplegia"},{"l":"B","t":"Paraplegia"},{"l":"C","t":"Quadriplegia"},{"l":"D","t":"Monoplegia"}],"a":"A","e":"hemiplegia = شلل نصف الجسم.","src":"IC 25-26.docx","type":"mcq","id":27,"sec":"IC"},{"q":"28- \"Hyperthyroidism\" is a condition characterized by:","o":[{"l":"A","t":"Inflammation of the thyroid gland"},{"l":"B","t":"Underactivity of the thyroid gland"},{"l":"C","t":"Overactivity of the thyroid gland"},{"l":"D","t":"Thyroid gland tumor"}],"a":"C","e":"hyperthyroidism = فرط نشاط الغدة الدرقية.","src":"IC 25-26.docx","type":"mcq","id":28,"sec":"IC"},{"q":"29- What does \"hypoglycemia\" mean?","o":[{"l":"A","t":"Low blood sugar"},{"l":"B","t":"High blood sugar"},{"l":"C","t":"Normal blood sugar"},{"l":"D","t":"Absence of blood sugar"}],"a":"A","e":"hypoglycemia = نقص سكر الدم.","src":"IC 25-26.docx","type":"mcq","id":29,"sec":"IC"},{"q":"30- \"Hematuria\" is the presence of:","o":[{"l":"A","t":"Protein in the urine"},{"l":"B","t":"Glucose in the urine"},{"l":"C","t":"Blood in the urine"},{"l":"D","t":"Bacteria in the urine"}],"a":"C","e":"hematuria = وجود دم في البول.","src":"IC 25-26.docx","type":"mcq","id":30,"sec":"IC"},{"q":"At least 70% of communication is:","o":[{"l":"A","t":"Verbal"},{"l":"B","t":"Non-verbal"}],"a":"B","src":"Pbl_Questions_from_last_year_exam.pdf","type":"mcq","id":31,"e":"70% من التواصل غير لفظي (لغة الجسد، نبرة الصوت).","sec":"Pbl_Questions_from_last_year_exam.pdf"},{"q":"Verbal communication includes:","o":[{"l":"A","t":"Tone of voice"},{"l":"B","t":"Body language"},{"l":"C","t":"Words"}],"a":"C","src":"Pbl_Questions_from_last_year_exam.pdf","type":"mcq","id":32,"e":"التواصل اللفظي يشمل الكلمات (Words).","sec":"Pbl_Questions_from_last_year_exam.pdf"},{"q":"The role of the teacher in PBL is:","o":[{"l":"A","t":"Leader"},{"l":"B","t":"Facilitator"},{"l":"C","t":"Recorder"}],"a":"B","src":"Pbl_Questions_from_last_year_exam.pdf","type":"mcq","id":33,"e":"دور المدرس في PBL هو تسهيل (Facilitator).","sec":"Pbl_Questions_from_last_year_exam.pdf"},{"q":"The role of the chairperson in PBL is:","o":[{"l":"A","t":"Facilitator"},{"l":"B","t":"Recorder"},{"l":"C","t":"Leader"}],"a":"C","src":"Pbl_Questions_from_last_year_exam.pdf","type":"mcq","id":34,"e":"دور رئيس المجموعة (Chairperson) هو القيادة (Leader).","sec":"Pbl_Questions_from_last_year_exam.pdf"},{"q":"The role of the secretary in PBL is:","o":[{"l":"A","t":"Recorder"},{"l":"B","t":"Facilitator"},{"l":"C","t":"Leader"}],"a":"A","src":"Pbl_Questions_from_last_year_exam.pdf","type":"mcq","id":35,"e":"دور السكرتير (Secretary) هو التسجيل (Recorder).","sec":"Pbl_Questions_from_last_year_exam.pdf"},{"q":"PBL is:","o":[{"l":"A","t":"Teacher-centered"},{"l":"B","t":"Student-centered"},{"l":"C","t":"Faculty-centered"}],"a":"B","src":"Pbl_Questions_from_last_year_exam.pdf","type":"mcq","id":36,"e":"PBL يركز على الطالب (Student-centered).","sec":"Pbl_Questions_from_last_year_exam.pdf"},{"q":"The students in PBL are:","o":[{"l":"A","t":"Actively involved"},{"l":"B","t":"Passively receive information"},{"l":"C","t":"Do not participate in discussion"}],"a":"A","src":"Pbl_Questions_from_last_year_exam.pdf","type":"mcq","id":37,"e":"الطلاب في PBL يشاركون بنشاط (Actively involved).","sec":"Pbl_Questions_from_last_year_exam.pdf"},{"q":"The tutor in PBL:","o":[{"l":"A","t":"Leads the group"},{"l":"B","t":"Encourages the group"},{"l":"C","t":"Records points"}],"a":"B","src":"Pbl_Questions_from_last_year_exam.pdf","type":"mcq","id":38,"e":"المدرس (Tutor) يشجع المجموعة (Encourages).","sec":"Pbl_Questions_from_last_year_exam.pdf"},{"q":"Communication skills include:","o":[{"l":"A","t":"Empathy"},{"l":"B","t":"Caring"},{"l":"C","t":"Active listening"},{"l":"D","t":"All of the above"}],"a":"D","src":"Pbl_Questions_from_last_year_exam.pdf","type":"mcq","id":39,"e":"مهارات التواصل تشمل التعاطف، الرعاية، والاستماع الفعال (All of the above).","sec":"Pbl_Questions_from_last_year_exam.pdf"},{"q":"Question types:","o":[{"l":"A","t":"Open-ended"},{"l":"B","t":"Close-ended"},{"l":"C","t":"All of the above"}],"a":"C","src":"Pbl_Questions_from_last_year_exam.pdf","type":"mcq","id":40,"e":"أنواع الأسئلة: مفتوحة ومغلقة (All of the above).","sec":"Pbl_Questions_from_last_year_exam.pdf"},{"q":"The first step in PBL is:","o":[{"l":"A","t":"Define the problem"},{"l":"B","t":"Analyze the problem"},{"l":"C","t":"Identify unfamiliar terms"}],"a":"C","src":"Pbl_Questions_from_last_year_exam.pdf","type":"mcq","id":41,"e":"الخطوة الأولى في PBL هي تحديد المصطلحات غير المألوفة (Identify unfamiliar terms).","sec":"Pbl_Questions_from_last_year_exam.pdf"},{"q":"The last step in PBL is:","o":[{"l":"A","t":"Formulate learning objectives"},{"l":"B","t":"Define the problem"},{"l":"C","t":"Analyze the problem"}],"a":"A","src":"Pbl_Questions_from_last_year_exam.pdf","type":"mcq","id":42,"e":"الخطوة الأخيرة (في النقاش الأولي) هي صياغة أهداف التعلم (Formulate learning objectives).","sec":"Pbl_Questions_from_last_year_exam.pdf"},{"q":"Advantages of PBL:","o":[{"l":"A","t":"Integration of knowledge"},{"l":"B","t":"Active learning"},{"l":"C","t":"Deep learning"},{"l":"D","t":"All of the above"}],"a":"D","src":"Pbl_Questions_from_last_year_exam.pdf","type":"mcq","id":43,"e":"مزايا PBL: تكامل المعرفة، التعلم النشط، التعلم العميق (All of the above).","sec":"Pbl_Questions_from_last_year_exam.pdf"},{"q":"To improve communication:","o":[{"l":"A","t":"Encourage use of feedback"},{"l":"B","t":"Plan for effective communication"},{"l":"C","t":"All of the above"}],"a":"C","src":"Pbl_Questions_from_last_year_exam.pdf","type":"mcq","id":44,"e":"لتحسين التواصل: تشجيع التغذية الراجعة وتخطيط التواصل (All of the above).","sec":"Pbl_Questions_from_last_year_exam.pdf"},{"q":"The person who records objectives in PBL is:","o":[{"l":"A","t":"Tutor"},{"l":"B","t":"Chairperson"},{"l":"C","t":"Secretary"}],"a":"C","src":"Pbl_Questions_from_last_year_exam.pdf","type":"mcq","id":45,"e":"من يسجل الأهداف في PBL هو السكرتير (Secretary).","sec":"Pbl_Questions_from_last_year_exam.pdf"},{"q":"The general meaning of \"corpus\" is best described by which of the following?","o":[{"l":"A","t":"Abdomen"},{"l":"B","t":"Body"},{"l":"C","t":"Chest"},{"l":"D","t":"Head"},{"l":"E","t":"Trunk"}],"a":"B","src":"medical terminoloy revision.pdf","type":"mcq","id":46,"sec":"medical terminoloy revision.pdf"},{"q":"Which of the following is the term for an abnormally low white blood cell count?","o":[{"l":"A","t":"Anemia"},{"l":"B","t":"Leukemia"},{"l":"C","t":"Leukocytosis"},{"l":"D","t":"Leukopenia"},{"l":"E","t":"Leukoplakia"}],"a":"D","src":"medical terminoloy revision.pdf","type":"mcq","id":47,"sec":"medical terminoloy revision.pdf"},{"q":"An area of dead myocardial tissue is best described by which of the following?","o":[{"l":"A","t":"Angina pectoris"},{"l":"B","t":"Hypertrophy"},{"l":"C","t":"An induration"},{"l":"D","t":"An infarct"},{"l":"E","t":"Stenosis"}],"a":"D","src":"medical terminoloy revision.pdf","type":"mcq","id":48,"sec":"medical terminoloy revision.pdf"},{"q":"The term \"lithiasis\" is best described by which of the following?","o":[{"l":"A","t":"Constriction of tissue"},{"l":"B","t":"Dissolving"},{"l":"C","t":"Abnormal condition of stones"},{"l":"D","t":"Penetrating a cavity"},{"l":"E","t":"Stretching of tissue"}],"a":"C","src":"medical terminoloy revision.pdf","type":"mcq","id":49,"sec":"medical terminoloy revision.pdf"},{"q":"Menarche refers to which of the following?","o":[{"l":"A","t":"Beginning of menstruation"},{"l":"B","t":"Development of female characteristics"},{"l":"C","t":"End of childhood"},{"l":"D","t":"End of pregnancy"},{"l":"E","t":"Primary infertility"}],"a":"A","src":"medical terminoloy revision.pdf","type":"mcq","id":50,"sec":"medical terminoloy revision.pdf"},{"q":"Adipose tissue is made of which of the following?","o":[{"l":"A","t":"Fat cells"},{"l":"B","t":"Lymph nodes"},{"l":"C","t":"Muscles"},{"l":"D","t":"Skin"},{"l":"E","t":"Tendons"}],"a":"A","src":"medical terminoloy revision.pdf","type":"mcq","id":51,"sec":"medical terminoloy revision.pdf"},{"q":"Which of the following terms refers to the ability to breathe comfortably only when \nin an upright position?","o":[{"l":"A","t":"Apnea"},{"l":"B","t":"Dyspnea"},{"l":"C","t":"Eupnea"},{"l":"D","t":"Hypercapnia"},{"l":"E","t":"Orthopnea"}],"a":"E","src":"medical terminoloy revision.pdf","type":"mcq","id":52,"sec":"medical terminoloy revision.pdf"},{"q":"Which of the following is the term for abnormally large breasts in men?","o":[{"l":"A","t":"Gynander"},{"l":"B","t":"Gynecomania"},{"l":"C","t":"Gynecomastia"},{"l":"D","t":"Gynephobia"},{"l":"E","t":"Gynoplastics"}],"a":"C","src":"medical terminoloy revision.pdf","type":"mcq","id":53,"sec":"medical terminoloy revision.pdf"},{"q":"Which of the following terms means drainage from the nose?","o":[{"l":"A","t":"Rhinolalia"},{"l":"B","t":"Rhinomycosis"},{"l":"C","t":"Rhinophyma"},{"l":"D","t":"Rhinorrhaphy"},{"l":"E","t":"Rhinorrhea"}],"a":"E","src":"medical terminoloy revision.pdf","type":"mcq","id":54,"sec":"medical terminoloy revision.pdf"},{"q":"The combining form \"cephal/o\" refers to which of the following?","o":[{"l":"A","t":"Abdomen"},{"l":"B","t":"Head"},{"l":"C","t":"Neck"},{"l":"D","t":"Ribs"},{"l":"E","t":"Spine"}],"a":"B","src":"medical terminoloy revision.pdf","type":"mcq","id":55,"sec":"medical terminoloy revision.pdf"},{"q":"The prefix pertaining to fingernail is which of the following terms?","o":[{"l":"A","t":"Odont-"},{"l":"B","t":"Olfact-"},{"l":"C","t":"Omphal-"},{"l":"D","t":"Onco-"},{"l":"E","t":"Onych-"}],"a":"E","src":"medical terminoloy revision.pdf","type":"mcq","id":56,"sec":"medical terminoloy revision.pdf"},{"q":"Inflammation of a sweat gland is known as which of the following terms?","o":[{"l":"A","t":"Colitis"},{"l":"B","t":"Fasciitis"},{"l":"C","t":"Hidradenitis"},{"l":"D","t":"Pimelitis"},{"l":"E","t":"Rhinitis"}],"a":"C","src":"medical terminoloy revision.pdf","type":"mcq","id":57,"sec":"medical terminoloy revision.pdf"},{"q":"The prefix meaning outside or outer is which of the following?","o":[{"l":"A","t":"Ana-"},{"l":"B","t":"Dia-"},{"l":"C","t":"Epi-"},{"l":"D","t":"Exo-"},{"l":"E","t":"Peri-"}],"a":"D","src":"medical terminoloy revision.pdf","type":"mcq","id":58,"sec":"medical terminoloy revision.pdf"},{"q":"The prefix \"brady-\" means which of the following?","o":[{"l":"A","t":"Away from"},{"l":"B","t":"Downward"},{"l":"C","t":"Irregular"},{"l":"D","t":"Slow"},{"l":"E","t":"Without"}],"a":"D","src":"medical terminoloy revision.pdf","type":"mcq","id":59,"sec":"medical terminoloy revision.pdf"},{"q":"The patient's complaint of painful menstrual periods will be documented in the \nmedical record as which of the following?","o":[{"l":"A","t":"Amenorrhea"},{"l":"B","t":"Dysmenorrhea"},{"l":"C","t":"Menorrhagia"},{"l":"D","t":"Menorrhea"},{"l":"E","t":"Metrorrhagia"}],"a":"B","src":"medical terminoloy revision.pdf","type":"mcq","id":60,"sec":"medical terminoloy revision.pdf"},{"q":"Which of the following suffixes refers to eating?","o":[{"l":"A","t":"\"phagia\""},{"l":"B","t":"\"phasia\""},{"l":"C","t":"\"phonia\""},{"l":"D","t":"\"plegia\""},{"l":"E","t":"\"praxia\""}],"a":"A","src":"medical terminoloy revision.pdf","type":"mcq","id":61,"sec":"medical terminoloy revision.pdf"},{"q":"Which of the following terms refers to pain?","o":[{"l":"A","t":"Arthralgia"},{"l":"B","t":"Diplopia"},{"l":"C","t":"Dysplasia"},{"l":"D","t":"Hemiplegia"},{"l":"E","t":"Urticaria"}],"a":"A","src":"medical terminoloy revision.pdf","type":"mcq","id":62,"sec":"medical terminoloy revision.pdf"},{"q":"Which of the following is the definition for aphagia?","o":[{"l":"A","t":"Extreme thirst"},{"l":"B","t":"Inability to hear"},{"l":"C","t":"Inability to swallow"},{"l":"D","t":"Loss of hair"},{"l":"E","t":"Pain free"}],"a":"C","src":"medical terminoloy revision.pdf","type":"mcq","id":63,"sec":"medical terminoloy revision.pdf"},{"q":"Which of the following suffixes means \"cutting operation\"?","o":[{"l":"A","t":"-ectomy"},{"l":"B","t":"-plasty"},{"l":"C","t":"-scopy"},{"l":"D","t":"-stomy"},{"l":"E","t":"-tomy"}],"a":"E","src":"medical terminoloy revision.pdf","type":"mcq","id":64,"sec":"medical terminoloy revision.pdf"},{"q":"Which of the following is the CORRECT spelling for the plural of bronchus?","o":[{"l":"A","t":"Bronchuses"},{"l":"B","t":"Bronchii"},{"l":"C","t":"Bronchi"},{"l":"D","t":"Bronchae"},{"l":"E","t":"Broncha"}],"a":"C","src":"medical terminoloy revision.pdf","type":"mcq","id":65,"sec":"medical terminoloy revision.pdf"},{"q":"Which of the following is the plural form of the medical term that means chest?","o":[{"l":"A","t":"Alveoli"},{"l":"B","t":"Apices"},{"l":"C","t":"Calyces"},{"l":"D","t":"Pleurae"},{"l":"E","t":"Thoraces"}],"a":"E","src":"medical terminoloy revision.pdf","type":"mcq","id":66,"sec":"medical terminoloy revision.pdf"},{"q":"Which of the following is the medical term for hair loss?","o":[{"l":"A","t":"Folliculitis"},{"l":"B","t":"Eczema"},{"l":"C","t":"Pediculosis"},{"l":"D","t":"Alopecia"},{"l":"E","t":"Impetigo"}],"a":"D","src":"medical terminoloy revision.pdf","type":"mcq","id":67,"sec":"medical terminoloy revision.pdf"},{"q":"Which of the following terms is used to describe a lateral curvature of the spine?","o":[{"l":"A","t":"Kyphosis"},{"l":"B","t":"Scoliosis"},{"l":"C","t":"Osteoporosis"},{"l":"D","t":"Lordosis"},{"l":"E","t":"Stenosis"}],"a":"B","src":"medical terminoloy revision.pdf","type":"mcq","id":68,"sec":"medical terminoloy revision.pdf"},{"q":"Which of the following terms is used to describe a condition in which the body \nproduces too much cortisol?","o":[{"l":"A","t":"Gigantism"},{"l":"B","t":"Myxedema"},{"l":"C","t":"Cushing's syndrome"},{"l":"D","t":"Diabetes insipidus"},{"l":"E","t":"Grave's Disease"}],"a":"C","src":"medical terminoloy revision.pdf","type":"mcq","id":69,"sec":"medical terminoloy revision.pdf"},{"q":"\"K\" is the chemical symbol for which of the following substances?","o":[{"l":"A","t":"Barium"},{"l":"B","t":"Calcium"},{"l":"C","t":"Iron"},{"l":"D","t":"Hydrogen"},{"l":"E","t":"Potassium 26. Which of the following is the chemical symbol for iron?"},{"l":"A","t":"F"},{"l":"B","t":"Fe"},{"l":"C","t":"Fr"},{"l":"D","t":"I"},{"l":"E","t":"Ir"}],"a":"E","src":"medical terminoloy revision.pdf","type":"mcq","id":70,"sec":"medical terminoloy revision.pdf"},{"q":"Which of the following is the term for reconstruction of the eardrum?","o":[{"l":"A","t":"Myringotomy"},{"l":"B","t":"Otoplasty"},{"l":"C","t":"Stapedectomy"},{"l":"D","t":"Tympanocentesis"},{"l":"E","t":"Tympanoplasty"}],"a":"E","src":"medical terminoloy revision.pdf","type":"mcq","id":71,"sec":"medical terminoloy revision.pdf"},{"q":"Colporrhaphy is the repair of which of the following?","o":[{"l":"A","t":"Bladder"},{"l":"B","t":"Intestines"},{"l":"C","t":"Spleen"},{"l":"D","t":"Uterus"},{"l":"E","t":"Vagina"}],"a":"E","src":"medical terminoloy revision.pdf","type":"mcq","id":72,"sec":"medical terminoloy revision.pdf"},{"q":"Which of the following terms describes surgical fixation of the uterus in a \nsuspended position?","o":[{"l":"A","t":"Hysterectomy"},{"l":"B","t":"Hysterodesis"},{"l":"C","t":"Hysteropexy"},{"l":"D","t":"Hysteroscopy"},{"l":"E","t":"Hysterotripsy"}],"a":"C","src":"medical terminoloy revision.pdf","type":"mcq","id":73,"sec":"medical terminoloy revision.pdf"},{"q":"A pyloromyotomy is performed in which of the following body systems?","o":[{"l":"A","t":"Cardiovascular"},{"l":"B","t":"Gastrointestinal"},{"l":"C","t":"Musculoskeletal"},{"l":"D","t":"Nervous"},{"l":"E","t":"Reproductive"}],"a":"B","src":"medical terminoloy revision.pdf","type":"mcq","id":74,"sec":"medical terminoloy revision.pdf"},{"q":"Which of the following is a surgical procedure in which a pendulous breast is \nlifted and fixed to the chest wall?","o":[{"l":"A","t":"Mastostomy"},{"l":"B","t":"Mastotomy"},{"l":"C","t":"Mastectomy"},{"l":"D","t":"Mastopexy"},{"l":"E","t":"Mesopexy"}],"a":"D","src":"medical terminoloy revision.pdf","type":"mcq","id":75,"sec":"medical terminoloy revision.pdf"},{"q":"Which of the following is an incision made to enlarge the opening of the external \nurethra?","o":[{"l":"A","t":"Cystotomy"},{"l":"B","t":"Meatotomy"},{"l":"C","t":"Nephrostomy"},{"l":"D","t":"Pyelostomy"},{"l":"E","t":"Ureterotomy"}],"a":"B","src":"medical terminoloy revision.pdf","type":"mcq","id":76,"sec":"medical terminoloy revision.pdf"},{"q":"Korotkoff sounds are evaluated by which of the following procedures?","o":[{"l":"A","t":"Counting the apical heartbeat"},{"l":"B","t":"Determining the blood pressure"},{"l":"C","t":"Performing ultrasonography"},{"l":"D","t":"Counting the respirations"},{"l":"E","t":"Evaluating the pulse"}],"a":"B","src":"medical terminoloy revision.pdf","type":"mcq","id":77,"sec":"medical terminoloy revision.pdf"},{"q":"Which of the following is a nonsterile procedure?","o":[{"l":"A","t":"Amniocentesis"},{"l":"B","t":"Cystoscopy"},{"l":"C","t":"Peritoneal dialysis"},{"l":"D","t":"Proctosigmoidoscopy"},{"l":"E","t":"Renal biopsy"}],"a":"D","src":"medical terminoloy revision.pdf","type":"mcq","id":78,"sec":"medical terminoloy revision.pdf"},{"q":"Which of the following is a procedure in which synovial fluid is removed for \nanalysis?","o":[{"l":"A","t":"Apheresis"},{"l":"B","t":"Arthrocentesis"},{"l":"C","t":"Arthrography"},{"l":"D","t":"Arthroscopy"},{"l":"E","t":"Articulation"}],"a":"B","src":"medical terminoloy revision.pdf","type":"mcq","id":79,"sec":"medical terminoloy revision.pdf"},{"q":"Which of the following procedures is indicated when an abnormal growth is \nidentified on a barium enema X-ray study?","o":[{"l":"A","t":"Arthroscopy"},{"l":"B","t":"Bronchoscopy"},{"l":"C","t":"Colonoscopy"},{"l":"D","t":"Cystoscopy"},{"l":"E","t":"Colposcopy"}],"a":"C","src":"medical terminoloy revision.pdf","type":"mcq","id":80,"sec":"medical terminoloy revision.pdf"},{"q":"A patient scheduled for echoencephalography will undergo a study of which of \nthe following?","o":[{"l":"A","t":"Abdomen"},{"l":"B","t":"Brain"},{"l":"C","t":"Heart"},{"l":"D","t":"Lungs"},{"l":"E","t":"Spine"}],"a":"B","src":"medical terminoloy revision.pdf","type":"mcq","id":81,"sec":"medical terminoloy revision.pdf"},{"q":"Which of the following physicians specializes in treating patients with diseases of \nthe liver?","o":[{"l":"A","t":"Hematologist"},{"l":"B","t":"Hepatologist"},{"l":"C","t":"Nephrologist"},{"l":"D","t":"Oncologist"},{"l":"E","t":"Rheumatologist"}],"a":"B","src":"medical terminoloy revision.pdf","type":"mcq","id":82,"sec":"medical terminoloy revision.pdf"},{"q":"Which of the following branches of medicine specializes in the study of the \nmusculoskeletal system?","o":[{"l":"A","t":"Gynecology"},{"l":"B","t":"Nephrology"},{"l":"C","t":"Orthopedics"},{"l":"D","t":"Pediatrics"},{"l":"E","t":"Urology"}],"a":"C","src":"medical terminoloy revision.pdf","type":"mcq","id":83,"sec":"medical terminoloy revision.pdf"},{"q":"A patient with encephalitis is most likely to be treated by which of the following \nspecialists?","o":[{"l":"A","t":"Endocrinologist"},{"l":"B","t":"Hematologist"},{"l":"C","t":"Neurologist"},{"l":"D","t":"Oncologist"},{"l":"E","t":"Radiologist"}],"a":"C","src":"medical terminoloy revision.pdf","type":"mcq","id":84,"sec":"medical terminoloy revision.pdf"},{"q":"A cystoscope is an instrument used most commonly by a specialist in which of \nthe following?","o":[{"l":"A","t":"Endocrinology"},{"l":"B","t":"Gastroenterology"},{"l":"C","t":"Gynecology"},{"l":"D","t":"Radiology"},{"l":"E","t":"Urology"}],"a":"E","src":"medical terminoloy revision.pdf","type":"mcq","id":85,"sec":"medical terminoloy revision.pdf"},{"q":"A patient who has hypergonadism, prolactinoma, and hirsutism will most likely \nbe referred to which of the following specialists?","o":[{"l":"A","t":"Immunologist"},{"l":"B","t":"Pathologist"},{"l":"C","t":"Rheumatologist"},{"l":"D","t":"Endocrinologist"},{"l":"E","t":"Gerontologist"}],"a":"D","src":"medical terminoloy revision.pdf","type":"mcq","id":86,"sec":"medical terminoloy revision.pdf"},{"q":"Polydipsia, polyuria, good appetite with weight loss, and blurred vision are signs \nand symptoms of which of the following conditions?","o":[{"l":"A","t":"Diabetes mellitus"},{"l":"B","t":"Gout"},{"l":"C","t":"Hypothyroidism"},{"l":"D","t":"Marasmus"},{"l":"E","t":"Polyposis coli"}],"a":"A","src":"medical terminoloy revision.pdf","type":"mcq","id":87,"sec":"medical terminoloy revision.pdf"},{"q":"Dysphonia is a common symptom of which of the following conditions?","o":[{"l":"A","t":"Iritis"},{"l":"B","t":"Laryngitis"},{"l":"C","t":"Pneumonitis"},{"l":"D","t":"Rhinitis"},{"l":"E","t":"Stomatitis"}],"a":"B","src":"medical terminoloy revision.pdf","type":"mcq","id":88,"sec":"medical terminoloy revision.pdf"},{"q":"Which of the following is a malignant tumor of the eye that is known to be \nhereditary?","o":[{"l":"A","t":"Glioblastoma"},{"l":"B","t":"Neuroblastoma"},{"l":"C","t":"Osteosarcoma"},{"l":"D","t":"Pheochromocytoma"},{"l":"E","t":"Retinoblastoma"}],"a":"E","src":"medical terminoloy revision.pdf","type":"mcq","id":89,"sec":"medical terminoloy revision.pdf"},{"q":"Which of the following are round bacteria that grow in pairs?","o":[{"l":"A","t":"Streptococci"},{"l":"B","t":"Diplococci"},{"l":"C","t":"Bacilli"},{"l":"D","t":"Spirilla"},{"l":"E","t":"Staphylococci"}],"a":"B","src":"medical terminoloy revision.pdf","type":"mcq","id":90,"sec":"medical terminoloy revision.pdf"},{"q":"Which of the following words is MISSPELLED?","o":[{"l":"A","t":"Adenopathy"},{"l":"B","t":"Basaphil"},{"l":"C","t":"Edematous"},{"l":"D","t":"Hemopoiesis"},{"l":"E","t":"Myeloid"}],"a":"B","src":"medical terminoloy revision.pdf","type":"mcq","id":91,"sec":"medical terminoloy revision.pdf"},{"q":"Which of the following medical terms is spelled CORRECTLY?","o":[{"l":"A","t":"Albumine"},{"l":"B","t":"Hemorrhoid"},{"l":"C","t":"Larinx"},{"l":"D","t":"Opthalmology"},{"l":"E","t":"Amenorrhia"}],"a":"B","src":"medical terminoloy revision.pdf","type":"mcq","id":92,"sec":"medical terminoloy revision.pdf"},{"q":"Which of the following spellings is CORRECT?","o":[{"l":"A","t":"Abecess"},{"l":"B","t":"Abces"},{"l":"C","t":"Abscess"},{"l":"D","t":"Abscus"},{"l":"E","t":"Absess"}],"a":"C","src":"medical terminoloy revision.pdf","type":"mcq","id":93,"sec":"medical terminoloy revision.pdf"},{"q":"Which of the following is the CORRECT spelling for the focusing ability of the \neye?","o":[{"l":"A","t":"Accomedation"},{"l":"B","t":"Accommodation"},{"l":"C","t":"Acomodation"},{"l":"D","t":"Acommodation"},{"l":"E","t":"Acommedation"}],"a":"B","src":"medical terminoloy revision.pdf","type":"mcq","id":94,"sec":"medical terminoloy revision.pdf"},{"q":"Children can be involved in studies through…………….","o":[{"l":"A","t":"Parents’ consent."},{"l":"B","t":"Child assent"},{"l":"C","t":"Explanation to the children of adequate age."},{"l":"D","t":"All of the above"}],"a":"D","src":"Ethicts MCQ (ans)  .docx","type":"mcq","sec":"Ethicts MCQ (ans)  .docx","id":95},{"q":"Confidentiality is ……………….","o":[{"l":"A","t":"Respect patients’ information."},{"l":"B","t":"A right for the therapist."},{"l":"C","t":"All of the above"},{"l":"D","t":"None of the above"}],"a":"A","src":"Ethicts MCQ (ans)  .docx","type":"mcq","sec":"Ethicts MCQ (ans)  .docx","id":96},{"q":"When delivering information about a life-threatening health condition, the physician needs to","o":[{"l":"A","t":"deliver the news all at once and read every detail of the test results as written"},{"l":"B","t":"deliver the news all at once and read every detail of the test results as written"},{"l":"C","t":"use medical jargon since patients nowadays are used to reading medical information on the internet"},{"l":"D","t":"hold the patient’s hand during the entire visit to show empathy"},{"l":"E","t":"tell the patient not to worry"}],"a":"B","src":"Ethicts MCQ (ans)  .docx","type":"mcq","sec":"Ethicts MCQ (ans)  .docx","id":97},{"q":"In an interview in which news of a serious disease is presented, which of the following is the thing to do before the patient leaves the office?","o":[{"l":"A","t":"make sure the patient understands every word"},{"l":"B","t":"make sure the patient understands that you are doing everything you can"},{"l":"C","t":"make sure you leave the patient with a follow-up plan and provide the patient with some hope"},{"l":"D","t":"make sure the patient understands the dismal prognosis"},{"l":"E","t":"make sure that you have left no question unanswered"}],"a":"C","src":"Ethicts MCQ (ans)  .docx","type":"mcq","sec":"Ethicts MCQ (ans)  .docx","id":98},{"q":"In the case analysis method of ethical decision making, the category “Indications for medical intervention” includes which of the following ethical principles?","o":[{"l":"A","t":"beneficence"},{"l":"B","t":"nonmaleficence"},{"l":"C","t":"clinical judgment"},{"l":"D","t":"a and b"},{"l":"E","t":"a and c"}],"a":"D","src":"Ethicts MCQ (ans)  .docx","type":"mcq","sec":"Ethicts MCQ (ans)  .docx","id":99},{"q":"Googling your symptoms best be identified during…............ Of the patient","o":[{"l":"A","t":"Lack of knowledge"},{"l":"B","t":"Privacy"},{"l":"C","t":"Confidientiality"},{"l":"D","t":"None of the above"}],"a":"A","src":"Ethicts MCQ (ans)  .docx","type":"mcq","sec":"Ethicts MCQ (ans)  .docx","id":100},{"q":"Informed conscent best to be verbal.","o":[{"l":"A","t":"True"},{"l":"B","t":"False"}],"a":"B","src":"Ethicts MCQ (ans)  .docx","type":"mcq","sec":"Ethicts MCQ (ans)  .docx","id":101},{"q":"Do-No-Harm means you must benefit the patient","o":[{"l":"A","t":"True"},{"l":"B","t":"False"}],"a":"B","src":"Ethicts MCQ (ans)  .docx","type":"mcq","sec":"Ethicts MCQ (ans)  .docx","id":102},{"q":"Hiding information on the patient should be with some rules","o":[{"l":"A","t":"True"},{"l":"B","t":"False"}],"a":"A","src":"Ethicts MCQ (ans)  .docx","type":"mcq","sec":"Ethicts MCQ (ans)  .docx","id":103},{"q":"10)There is no privacy between the patient and physician","o":[{"l":"A","t":"True"},{"l":"B","t":"False"}],"a":"B","src":"Ethicts MCQ (ans)  .docx","type":"mcq","sec":"Ethicts MCQ (ans)  .docx","id":104},{"q":"The type of literature review that involves quantitative statistics in its main design is called…","o":[{"l":"A","t":"Systematic Review"},{"l":"B","t":"Meta-analysis"},{"l":"C","t":"Narrative reviews"},{"l":"D","t":"All of the above"}],"a":"B","src":"Elective EBM (ANS) .docx","type":"mcq","sec":"Elective EBM (ANS) .docx","id":105},{"q":"The best study design to study the aetiology of the disease is……","o":[{"l":"A","t":"Cross-sectional studies"},{"l":"B","t":"Cas-control studies"},{"l":"C","t":"Cohort study"},{"l":"D","t":"RCT"}],"a":"C","src":"Elective EBM (ANS) .docx","type":"mcq","sec":"Elective EBM (ANS) .docx","id":106},{"q":"To prove that there is no significant difference but actually there is a difference between the H0 and H1you, in this case have fallen under the……","o":[{"l":"A","t":"Selection bias"},{"l":"B","t":"Alpha error (α)"},{"l":"C","t":"Beta error (β)"},{"l":"D","t":"All of the above"}],"a":"C","src":"Elective EBM (ANS) .docx","type":"mcq","sec":"Elective EBM (ANS) .docx","id":107},{"q":"In cohort studies, if the researcher knows who the cases at risk are of disease he will examine them by all ways to find signs and prove the association while he will examine individuals without risk lightly, we call that………………","o":[{"l":"A","t":"Selection bias"},{"l":"B","t":"Observer bias"},{"l":"C","t":"Migration bias"},{"l":"D","t":"Allocation bias"}],"a":"B","src":"Elective EBM (ANS) .docx","type":"mcq","sec":"Elective EBM (ANS) .docx","id":108},{"q":"What is the best study design for the prevalence of the disease?","o":[{"l":"A","t":"Cross-sectional studies"},{"l":"B","t":"Cas-control studies"},{"l":"C","t":"Cohort study"},{"l":"D","t":"RCT"}],"a":"A","src":"Elective EBM (ANS) .docx","type":"mcq","sec":"Elective EBM (ANS) .docx","id":109},{"q":"The best study design for the incidence rate is…………","o":[{"l":"A","t":"Cross-sectional studies"},{"l":"B","t":"Cas-control studies"},{"l":"C","t":"Cohort"},{"l":"D","t":"RCT"}],"a":"C","src":"Elective EBM (ANS) .docx","type":"mcq","sec":"Elective EBM (ANS) .docx","id":110},{"q":"Which is the best trial design to study the accuracy of the diagnostic test?","o":[{"l":"A","t":"Cross-sectional studies"},{"l":"B","t":"Cas-control studies"},{"l":"C","t":"Cohort study"},{"l":"D","t":"Comparison with RCT"}],"a":"D","src":"Elective EBM (ANS) .docx","type":"mcq","sec":"Elective EBM (ANS) .docx","id":111},{"q":"All of the followings regarding systematic review and meta-analysis is true except:","o":[{"l":"A","t":"A systematic review may include meta-analysis."},{"l":"B","t":"A systematic review may not include meta-analysis."},{"l":"C","t":"A meta-analysis may not include a systematic review."},{"l":"D","t":"A systematic review must always include meta-analysis."}],"a":"D","src":"Elective EBM (ANS) .docx","type":"mcq","sec":"Elective EBM (ANS) .docx","id":112},{"q":"The null hypothesis.............","o":[{"l":"A","t":"Is the opposite of the research hypothesis."},{"l":"B","t":"Provides, when rejected, support for the research hypothesis."},{"l":"C","t":"Is a tool in the research question process."},{"l":"D","t":"All of the above"}],"a":"D","src":"Elective EBM (ANS) .docx","type":"mcq","sec":"Elective EBM (ANS) .docx","id":113},{"q":"When you write everything in the research abstract, it’s defined as an ………. one.","o":[{"l":"A","t":"Informative"},{"l":"B","t":"Descriptive"},{"l":"C","t":"Critical"},{"l":"D","t":"Graphical"}],"a":"A","src":"Elective EBM (ANS) .docx","type":"mcq","sec":"Elective EBM (ANS) .docx","id":114},{"q":"The statement that describes the relationship between two or more variables is called………..","o":[{"l":"A","t":"Hypothesis"},{"l":"B","t":"Abstract"},{"l":"C","t":"Introduction"},{"l":"D","t":"All of the above"}],"a":"A","src":"Elective EBM (ANS) .docx","type":"mcq","sec":"Elective EBM (ANS) .docx","id":115},{"q":"Used mainly in humanitarian sciences as a method for conducting research……","o":[{"l":"A","t":"Quantitative"},{"l":"B","t":"Qualitative"},{"l":"C","t":"Neither"},{"l":"D","t":"Both"}],"a":"B","src":"Elective EBM (ANS) .docx","type":"mcq","sec":"Elective EBM (ANS) .docx","id":116},{"q":"One of the types of 2ry reserch:.........","o":[{"l":"A","t":"RCT"},{"l":"B","t":"Systematic review"},{"l":"C","t":"Cohort studies"},{"l":"D","t":"Case-series"}],"a":"B","src":"Elective EBM (ANS) .docx","type":"mcq","sec":"Elective EBM (ANS) .docx","id":117},{"q":"The most powerful design in observational study design is………..","o":[{"l":"A","t":"Case-control"},{"l":"B","t":"Case report"},{"l":"C","t":"Cohort"},{"l":"D","t":"RCT"}],"a":"C","src":"Elective EBM (ANS) .docx","type":"mcq","sec":"Elective EBM (ANS) .docx","id":118},{"q":"In longitudinal studies they tend to be more.......","o":[{"l":"A","t":"Expensive"},{"l":"B","t":"Longer"},{"l":"C","t":"Accurate"},{"l":"D","t":"All of the above"}],"a":"D","src":"Elective EBM (ANS) .docx","type":"mcq","sec":"Elective EBM (ANS) .docx","id":119},{"q":"Which statement BEST defines communication according to the material?","o":[{"l":"A","t":"A one-way process in which the sender transmits information"},{"l":"B","t":"A two-way information-sharing process in which the message is understood by the receiving party"},{"l":"C","t":"A process limited to verbal language"},{"l":"D","t":"A process that does not require feedback"}],"a":"B","e":"التواصل عملية ثنائية الاتجاه يفهم فيها المستقبِل الرسالة.","src":"Communication_Skills_MCQ_Exam_20_Questions.pdf","type":"mcq","id":120,"sec":"IC"},{"q":"A physician explains a diagnosis using words, while also using facial expressions and posture. Which classification is MOST accurate?","o":[{"l":"A","t":"Both are verbal communication"},{"l":"B","t":"Both are non-verbal communication"},{"l":"C","t":"Words are verbal, while facial expressions and posture are non-verbal"},{"l":"D","t":"Words are non-verbal, while posture is verbal"}],"a":"C","e":"الكلمات تواصل لفظي (verbal) وتعبيرات الوجه والوضعية تواصل غير لفظي (non-verbal).","src":"Communication_Skills_MCQ_Exam_20_Questions.pdf","type":"mcq","id":121,"sec":"IC"},{"q":"The doctor says, “I did not say he borrowed my book,” emphasizing the word “he.” The meaning changes mainly because of:","o":[{"l":"A","t":"Question type"},{"l":"B","t":"Tone of voice and emphasis"},{"l":"C","t":"Peer feedback"},{"l":"D","t":"Repetition"}],"a":"B","e":"تغيّر نبرة الصوت والتشديد على كلمة يغيّر معنى الجملة.","src":"Communication_Skills_MCQ_Exam_20_Questions.pdf","type":"mcq","id":122,"sec":"IC"},{"q":"Which of the following is an example of BODY LANGUAGE?","o":[{"l":"A","t":"Choice of words"},{"l":"B","t":"Tone of voice"},{"l":"C","t":"Eye contact"},{"l":"D","t":"Written explanation"}],"a":"C","e":"التواصل بالعين (eye contact) من لغة الجسد (body language).","src":"Communication_Skills_MCQ_Exam_20_Questions.pdf","type":"mcq","id":123,"sec":"IC"},{"q":"Which statement about verbal communication is MOST consistent with the material?","o":[{"l":"A","t":"Choosing words is always the most important part of communication"},{"l":"B","t":"Words are useful, but they are not necessarily the most important part of communication"},{"l":"C","t":"Verbal communication is independent of non-verbal signals"},{"l":"D","t":"Real communication occurs only when no words are used"}],"a":"B","e":"الكلمات مهمة لكنها ليست دائمًا أهم جزء في التواصل.","src":"Communication_Skills_MCQ_Exam_20_Questions.pdf","type":"mcq","id":124,"sec":"IC"},{"q":"A patient looks frightened, avoids eye contact, and repeatedly changes posture while speaking. Which component should the clinician pay particular attention to?","o":[{"l":"A","t":"Body language"},{"l":"B","t":"Closed-ended questioning only"},{"l":"C","t":"Written communication"},{"l":"D","t":"Appeals"}],"a":"A","e":"لغة الجسد (body language) هي ما يجب أن يلتفت إليه الطبيب.","src":"Communication_Skills_MCQ_Exam_20_Questions.pdf","type":"mcq","id":125,"sec":"IC"},{"q":"Which of the following is NOT listed as a core communication skill in the material?","o":[{"l":"A","t":"Caring"},{"l":"B","t":"Empathy"},{"l":"C","t":"Active listening"},{"l":"D","t":"Differential diagnosis"}],"a":"D","e":"التشخيص التفريقي (differential diagnosis) ليس من مهارات التواصل الأساسية.","src":"Communication_Skills_MCQ_Exam_20_Questions.pdf","type":"mcq","id":126,"sec":"IC"},{"q":"In the healthcare context, caring is described as:","o":[{"l":"A","t":"Avoiding discussion of difficult topics"},{"l":"B","t":"Concern, worry, or caution about the welfare of a person or activity"},{"l":"C","t":"Giving the patient every possible treatment"},{"l":"D","t":"Agreeing with everything the patient says"}],"a":"B","e":"Caring تعني الاهتمام والقلق على مصلحة المريض وتخفيف المعاناة.","src":"Communication_Skills_MCQ_Exam_20_Questions.pdf","type":"mcq","id":127,"sec":"IC"},{"q":"Which situation BEST demonstrates empathy?","o":[{"l":"A","t":"Immediately giving advice before hearing the patient"},{"l":"B","t":"Trying to understand what it is like for the patient and seeing the world from their perspective"},{"l":"C","t":"Asking only yes/no questions"},{"l":"D","t":"Repeating the same explanation without checking understanding"}],"a":"B","e":"Empathy تعني فهم تجربة المريض ورؤية العالم من منظوره.","src":"Communication_Skills_MCQ_Exam_20_Questions.pdf","type":"mcq","id":128,"sec":"IC"},{"q":"A doctor listens to a patient and deliberately demonstrates that they are listening. This BEST corresponds to:","o":[{"l":"A","t":"Active listening"},{"l":"B","t":"Passive reception"},{"l":"C","t":"Selective listening"},{"l":"D","t":"Closed-ended questioning"}],"a":"A","e":"Active listening هو الاستماع مع إظهار واضح أنك تنصت.","src":"Communication_Skills_MCQ_Exam_20_Questions.pdf","type":"mcq","id":129,"sec":"IC"},{"q":"Which statement BEST describes questioning in the material?","o":[{"l":"A","t":"Questioning is always a sign of aggression"},{"l":"B","t":"Questioning is an intrusion into another human being’s life and depends on how it is used"},{"l":"C","t":"Questioning should be avoided in healthcare"},{"l":"D","t":"Questioning has only one purpose: obtaining facts"}],"a":"B","e":"السؤال تدخّل في حياة الإنسان، وأثره يعتمد على طريقة استخدامه.","src":"Communication_Skills_MCQ_Exam_20_Questions.pdf","type":"mcq","id":130,"sec":"IC"},{"q":"A doctor asks, “Can you tell me more about what happened after you arrived home?” This is best classified as:","o":[{"l":"A","t":"A closed-ended question"},{"l":"B","t":"An open-ended question"},{"l":"C","t":"A rhetorical question"},{"l":"D","t":"A repetition or rehearsal"}],"a":"B","e":"السؤال المفتوح (open-ended) يدعو المريض لشرح أوسع.","src":"Communication_Skills_MCQ_Exam_20_Questions.pdf","type":"mcq","id":131,"sec":"IC"},{"q":"Which question is MOST clearly closed-ended?","o":[{"l":"A","t":"“How has the pain affected your daily life?”"},{"l":"B","t":"“Tell me what worries you most.”"},{"l":"C","t":"“Did the pain start yesterday?”"},{"l":"D","t":"“What happened before the pain began?”"}],"a":"C","e":"سؤال «Did the pain start yesterday?» مغلق (closed-ended) إجابته نعم أو لا.","src":"Communication_Skills_MCQ_Exam_20_Questions.pdf","type":"mcq","id":132,"sec":"IC"},{"q":"What is the primary purpose of explanation according to the material?","o":[{"l":"A","t":"To impress the patient with technical vocabulary"},{"l":"B","t":"To nurture understanding"},{"l":"C","t":"To replace all questioning"},{"l":"D","t":"To avoid patient participation"}],"a":"B","e":"الغرض من الشرح (explanation) هو تنمية الفهم.","src":"Communication_Skills_MCQ_Exam_20_Questions.pdf","type":"mcq","id":133,"sec":"IC"},{"q":"In healthcare, explanation may also be used to:","o":[{"l":"A","t":"Lead to action or a change of some kind, often related to treatment or care"},{"l":"B","t":"Eliminate the need for consent"},{"l":"C","t":"Prevent the patient from asking questions"},{"l":"D","t":"Make all decisions for the patient"}],"a":"A","e":"الشرح في الرعاية الصحية قد يؤدي إلى عمل أو تغيير مثل الالتزام بالعلاج.","src":"Communication_Skills_MCQ_Exam_20_Questions.pdf","type":"mcq","id":134,"sec":"IC"},{"q":"A physician explains a procedure and then asks the patient to repeat the key instructions in their own words. This BEST represents:","o":[{"l":"A","t":"Observation of responses only"},{"l":"B","t":"Checking understanding and seeking feedback"},{"l":"C","t":"Selective listening"},{"l":"D","t":"Tone of voice"}],"a":"B","e":"إعادة المريض للتعليمات بكلماته = التأكد من الفهم وطلب التغذية الراجعة.","src":"Communication_Skills_MCQ_Exam_20_Questions.pdf","type":"mcq","id":135,"sec":"IC"},{"q":"Why should checking understanding be carried out sensitively?","o":[{"l":"A","t":"So the patient knows the doctor is more intelligent"},{"l":"B","t":"To ensure the patient does not feel that their intelligence is being doubted"},{"l":"C","t":"To shorten the consultation"},{"l":"D","t":"To avoid giving explanations"}],"a":"B","e":"التأكد من الفهم يجب أن يكون بحساسية حتى لا يشعر المريض أن ذكاءه موضع شك.","src":"Communication_Skills_MCQ_Exam_20_Questions.pdf","type":"mcq","id":136,"sec":"IC"},{"q":"Which of the following is listed as a method of checking understanding?","o":[{"l":"A","t":"Observation of responses"},{"l":"B","t":"Giving a lecture"},{"l":"C","t":"Ignoring non-verbal cues"},{"l":"D","t":"Increasing technical language"}],"a":"A","e":"من طرق التأكد من الفهم: ملاحظة ردود المريض (observation of responses).","src":"Communication_Skills_MCQ_Exam_20_Questions.pdf","type":"mcq","id":137,"sec":"IC"},{"q":"A trainee appears to listen attentively but is actually waiting for the speaker to finish so they can immediately give their own response. Which listening level is MOST consistent with this?","o":[{"l":"A","t":"Empathetic listening"},{"l":"B","t":"Attentive listening"},{"l":"C","t":"Selective listening"},{"l":"D","t":"Pretend listening"}],"a":"D","e":"من يتظاهر بالاستماع بدون استماع حقيقي = pretend listening.","src":"Communication_Skills_MCQ_Exam_20_Questions.pdf","type":"mcq","id":138,"sec":"IC"},{"q":"Which sequence correctly orders the listening levels from HIGHER to LOWER as presented in the material?","o":[{"l":"A","t":"Empathetic → Attentive → Selective → Pretend → Ignoring"},{"l":"B","t":"Attentive → Empathetic → Selective → Ignoring → Pretend"},{"l":"C","t":"Empathetic → Selective → Attentive → Pretend → Ignoring"},{"l":"D","t":"Ignoring → Pretend → Selective → Attentive → Empathetic"}],"a":"D","e":"الترتيب من الأعلى للأدنى: Empathetic ثم Attentive ثم Selective ثم Pretend ثم Ignoring.","src":"Communication_Skills_MCQ_Exam_20_Questions.pdf","type":"mcq","id":139,"sec":"IC"},{"q":"Which of the following BEST describes Team-Based Learning (TBL)?","o":[{"l":"A","t":"A structured collaborative approach involving individual preparation, teamwork, and application"},{"l":"B","t":"A lecture-centered approach focused mainly on memorization"},{"l":"C","t":"An approach in which students work individually throughout the course"},{"l":"D","t":"A teaching method based mainly on passive information reception"}],"a":"A","e":"TBL تعلم تعاوني منظم يشمل التحضير الفردي والعمل الجماعي والتطبيق.","src":"TBL_MCQ_Exam_20_Questions.pdf","type":"mcq","id":140,"sec":"IC"},{"q":"Which of the following is a characteristic of traditional learning rather than TBL?","o":[{"l":"A","t":"Active participation"},{"l":"B","t":"Immediate feedback"},{"l":"C","t":"Pre-class preparation"},{"l":"D","t":"Passive information reception"}],"a":"D","e":"التعلم التقليدي يتميز بالاستقبال السلبي للمعلومات.","src":"TBL_MCQ_Exam_20_Questions.pdf","type":"mcq","id":141,"sec":"IC"},{"q":"In TBL, learners are expected to prepare:","o":[{"l":"A","t":"Only after the team discussion"},{"l":"B","t":"Individually before class"},{"l":"C","t":"Only during the application exercise"},{"l":"D","t":"After receiving feedback from other teams"}],"a":"B","e":"في TBL يذاكر الطالب فرديًا قبل المحاضرة.","src":"TBL_MCQ_Exam_20_Questions.pdf","type":"mcq","id":142,"sec":"IC"},{"q":"Which of the following represents the correct sequence of the three main phases of TBL?","o":[{"l":"A","t":"Application -> Preparation -> Readiness Assurance"},{"l":"B","t":"Preparation -> Application -> Readiness Assurance"},{"l":"C","t":"Preparation -> Readiness Assurance -> Application"},{"l":"D","t":"Readiness Assurance -> Preparation -> Application"}],"a":"C","e":"مراحل TBL: Preparation ثم Readiness Assurance ثم Application.","src":"TBL_MCQ_Exam_20_Questions.pdf","type":"mcq","id":143,"sec":"IC"},{"q":"A student studies selected readings and short videos before attending class. Which phase of TBL does this represent?","o":[{"l":"A","t":"Readiness Assurance"},{"l":"B","t":"Application"},{"l":"C","t":"Pre-Class Preparation"},{"l":"D","t":"Peer Evaluation"}],"a":"C","e":"مذاكرة المراجع قبل الحضور = مرحلة التحضير قبل المحاضرة (pre-class preparation).","src":"TBL_MCQ_Exam_20_Questions.pdf","type":"mcq","id":144,"sec":"IC"},{"q":"Which of the following is included in the Readiness Assurance Process (RAP)?","o":[{"l":"A","t":"Only individual testing"},{"l":"B","t":"Individual test followed by team test and feedback"},{"l":"C","t":"Team application followed by individual preparation"},{"l":"D","t":"Peer evaluation followed by lectures"}],"a":"B","e":"الـ RAP يشمل اختبارًا فرديًا ثم اختبارًا جماعيًا ثم تغذية راجعة.","src":"TBL_MCQ_Exam_20_Questions.pdf","type":"mcq","id":145,"sec":"IC"},{"q":"What is the primary characteristic of the iRAT?","o":[{"l":"A","t":"Students discuss each question with their team"},{"l":"B","t":"Students answer independently"},{"l":"C","t":"Teams submit appeals together"},{"l":"D","t":"All teams reveal their answers simultaneously"}],"a":"B","e":"iRAT يجيب عنه الطالب بمفرده.","src":"TBL_MCQ_Exam_20_Questions.pdf","type":"mcq","id":146,"sec":"IC"},{"q":"The tRAT differs from the iRAT mainly because:","o":[{"l":"A","t":"It contains completely different questions"},{"l":"B","t":"It is completed before individual preparation"},{"l":"C","t":"It involves team discussion and shared reasoning"},{"l":"D","t":"It does not contribute to accountability"}],"a":"B","e":"tRAT يتميز بالمناقشة الجماعية والتفكير المشترك.","src":"TBL_MCQ_Exam_20_Questions.pdf","type":"mcq","id":147,"sec":"IC"},{"q":"In the standard TBL process, the iRAT and tRAT:","o":[{"l":"A","t":"Use different questions to test different topics"},{"l":"B","t":"Use the same questions but create different learning experiences"},{"l":"C","t":"Are both completed individually"},{"l":"D","t":"Are both completed without discussion"}],"a":"C","e":"iRAT و tRAT يستخدمان نفس الأسئلة لكن بتجربة تعلم مختلفة.","src":"TBL_MCQ_Exam_20_Questions.pdf","type":"mcq","id":148,"sec":"IC"},{"q":"Which of the following occurs immediately after the tRAT in the RAP?","o":[{"l":"A","t":"Pre-class preparation"},{"l":"B","t":"Peer evaluation"},{"l":"C","t":"Feedback and concept discussion"},{"l":"D","t":"Simultaneous reporting"}],"a":"B","e":"بعد tRAT يأتي النقاش والتغذية الراجعة عن المفاهيم.","src":"TBL_MCQ_Exam_20_Questions.pdf","type":"mcq","id":149,"sec":"IC"},{"q":"During which RAP step can teams submit evidence-based appeals?","o":[{"l":"A","t":"iRAT"},{"l":"B","t":"tRAT"},{"l":"C","t":"Feedback"},{"l":"D","t":"Appeals"}],"a":"D","e":"الطعون المدعومة بالأدلة تحدث في خطوة Appeals.","src":"TBL_MCQ_Exam_20_Questions.pdf","type":"mcq","id":150,"sec":"IC"},{"q":"A team is given a clinically meaningful problem and must carefully analyze it before choosing an answer. Which element of the 4S framework is primarily demonstrated?","o":[{"l":"A","t":"Same"},{"l":"B","t":"Specific"},{"l":"C","t":"Significant"},{"l":"D","t":"Simultaneous"}],"a":"B","e":"مشكلة سريرية مهمة تحتاج تفكيرًا دقيقًا = Significant.","src":"TBL_MCQ_Exam_20_Questions.pdf","type":"mcq","id":151,"sec":"IC"},{"q":"According to the 4S framework, what does \"Same\" mean?","o":[{"l":"A","t":"Every team chooses the same answer"},{"l":"B","t":"All teams work on an identical problem"},{"l":"C","t":"All students have the same level of knowledge"},{"l":"D","t":"Every team uses the same reasoning process"}],"a":"C","e":"Same تعني أن كل الفرق تعمل على نفس المشكلة.","src":"TBL_MCQ_Exam_20_Questions.pdf","type":"mcq","id":152,"sec":"IC"},{"q":"A team is required to select one clear management decision rather than several possible answers. Which 4S principle does this represent?","o":[{"l":"A","t":"Significant"},{"l":"B","t":"Same"},{"l":"C","t":"Specific"},{"l":"D","t":"Simultaneous"}],"a":"C","e":"اختيار قرار واحد واضح = Specific.","src":"TBL_MCQ_Exam_20_Questions.pdf","type":"mcq","id":153,"sec":"IC"},{"q":"All teams reveal their decisions at the same time so that they can compare their reasoning. This demonstrates:","o":[{"l":"A","t":"Significant"},{"l":"B","t":"Same"},{"l":"C","t":"Specific"},{"l":"D","t":"Simultaneous"}],"a":"D","e":"إعلان كل الفرق لقراراتها في نفس الوقت = Simultaneous.","src":"TBL_MCQ_Exam_20_Questions.pdf","type":"mcq","id":154,"sec":"IC"},{"q":"Which of the following BEST represents clinical reasoning during team discussion in TBL?","o":[{"l":"A","t":"Memorizing the correct answer without discussion"},{"l":"B","t":"Analyzing the problem, discussing options, choosing a decision, and explaining the reasoning"},{"l":"C","t":"Listening to a lecture and reproducing its content"},{"l":"D","t":"Allowing one student to make the decision for the entire team"}],"a":"B","e":"التفكير السريري = تحليل المشكلة ومناقشة الخيارات واختيار القرار وشرح السبب.","src":"TBL_MCQ_Exam_20_Questions.pdf","type":"mcq","id":155,"sec":"IC"},{"q":"After comparing its decision with other teams, a team realizes that its reasoning may be incorrect and changes its decision. This illustrates:","o":[{"l":"A","t":"Passive reception"},{"l":"B","t":"Individual preparation only"},{"l":"C","t":"Reconsideration during team-based clinical reasoning"},{"l":"D","t":"Elimination of team accountability"}],"a":"C","e":"تغيير الفريق لقراره بعد المقارنة = إعادة النظر أثناء التفكير السريري الجماعي.","src":"TBL_MCQ_Exam_20_Questions.pdf","type":"mcq","id":156,"sec":"IC"},{"q":"Which of the following BEST represents individual accountability in TBL?","o":[{"l":"A","t":"Preparing before class and completing the individual readiness test"},{"l":"B","t":"Depending entirely on stronger team members"},{"l":"C","t":"Avoiding participation during discussion"},{"l":"D","t":"Allowing the team to answer the iRAT"}],"a":"A","e":"المسؤولية الفردية = التحضير قبل المحاضرة وأداء الاختبار الفردي.","src":"TBL_MCQ_Exam_20_Questions.pdf","type":"mcq","id":157,"sec":"IC"},{"q":"Which behavior is MOST consistent with effective teamwork and peer feedback in TBL?","o":[{"l":"A","t":"Dominating the discussion"},{"l":"B","t":"Avoiding disagreement"},{"l":"C","t":"Respectful discussion and constructive feedback"},{"l":"D","t":"Focusing only on personal performance"}],"a":"C","e":"العمل الجماعي الفعال = نقاش محترم وتغذية راجعة بناءة.","src":"TBL_MCQ_Exam_20_Questions.pdf","type":"mcq","id":158,"sec":"IC"},{"q":"Which statement BEST summarizes the overall purpose of the TBL learning journey?","o":[{"l":"A","t":"It changes active learning into passive reception"},{"l":"B","t":"It emphasizes memorization rather than application"},{"l":"C","t":"It turns preparation into participation and knowledge into action"},{"l":"D","t":"It eliminates the need for individual preparation"}],"a":"C","e":"الهدف من TBL: تحويل التحضير إلى مشاركة والمعرفة إلى عمل.","src":"TBL_MCQ_Exam_20_Questions.pdf","type":"mcq","id":159,"sec":"IC"}]}]};
+const $ = (id) => document.getElementById(id);
+const els = { home: $('home'), setup: $('setup'), quiz: $('quiz'), result: $('result'), review: $('review') };
+let state = null;
+
+function isMeq(q){ return q && q.type === 'meq'; }
+function isCorrect(q, a){ if (!a) return false; return isMeq(q) ? !!a.correct : a.picked === q.a; }
+function show(section){
+  ['home','setup','quiz','result','review'].forEach(id => els[id].classList.toggle('hidden', id !== section));
+  window.scrollTo({top:0});
+}
+function esc(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function getModules(){ return QUIZ_DATA.modules; }
+function getModule(id){ return getModules().find(m => m.id === id); }
+function storeKey(k){ return 'medquiz_v2_' + k; }
+function loadJSON(k, def){ try{ return JSON.parse(localStorage.getItem(storeKey(k))) ?? def; }catch(e){ return def; } }
+function saveJSON(k, v){ try{ localStorage.setItem(storeKey(k), JSON.stringify(v)); }catch(e){} }
+function moduleCounts(m){
+  let mcq = 0, meq = 0, ospe = 0;
+  m.questions.forEach(q => { if (isMeq(q)) meq++; else if (q.ospe) ospe++; else mcq++; });
+  return {mcq, meq, ospe, total: m.questions.length};
+}
+function countText(m){
+  const c = moduleCounts(m);
+  const parts = [];
+  if (c.mcq) parts.push(c.mcq + ' MCQ');
+  if (c.meq) parts.push(c.meq + ' مقالي');
+  if (c.ospe) parts.push(c.ospe + ' OSPE');
+  return c.total + ' سؤال (' + (parts.length ? parts.join(' + ') : '0') + ')';
+}
+
+/* ---------- IMPORTANCE (high-yield rules from exam focus analysis) ---------- */
+const IMP_RULES = {
+  blood: [
+    [3, /hemophil|von willebrand|coagulat|clotting|factor\s+(viii|ix|xi)|thromboplastin|\bptt?\b|\binr\b|fibrin|warfarin|heparin/i],
+    [3, /thalass|sickle|g6pd|glucose.?6|hemolytic|haemolytic|spherocyt|hba|hbf|hbs|mutation|deletion|frameshift|missense|nonsense|splice/i],
+    [3, /malaria|plasmodium|falciparum|vivax|anopheles|sporozoit|merozoit|hookworm|ancylostom|trichuris|ascaris|strongyloid|echinococc|schistosom|leishman|wuchereria|bancrofti|filaria|worm/i],
+    [3, /tonsil|palatine|lymph node|lymphatic|thoracic duct|spleen|thymus|drain/i],
+    [3, /iron defic|ferritin|transferrin|microcytic|hypochromic|heme synthesis|porphyr/i],
+    [2, /anemia|anaemia|hemoglobin|haemoglobin|blood group|transfusion|\brh\b|infect|immun|antibod|antigen|vaccin|fever|hiv|hepatitis|drug|treatment|therapy|dose/i]
+  ],
+  resp: [
+    [3, /pneumonia|pneumococc|streptococc|staphylococc|klebsiella|mycoplasma|legionella|haemophil|influenza|covid|viral/i],
+    [3, /\btb\b|tubercul|mycobacter|rifamp|isoniazid|anti-tb|mantoux|\bppd\b|sputum|ziehl|caseous|granuloma|\bbcg\b/i],
+    [3, /emphysema|copd|asthma|bronchitis|chronic obstruct|smok|elastase|alpha.?1|bronchiectasis/i],
+    [3, /larynx|vocal cord|trachea|bronchi\b|bronchial|bronchus|pleura|mediastin|diaphragm|thoracic wall|intercostal|nasal cavity|pharynx|paranasal|frontal sinus|maxillary sinus|hilum|fissure|(upper|lower|middle) lobe|\bribs?\b|sternum|\bnose\b/i],
+    [2, /histolog|epitheli|ciliated|goblet|type i\b|type ii\b|pneumocyte|surfactant|macrophage|oxygen|\bco2\b|spirom|\bfev|compliance|ventilat|diffusion|tumor|tumour|cancer|carcinoma|necrosis|apoptosis|biopsy|inflammat|fibrosis|drug|inhaler|salbutamol|steroid|theophylline|montelukast|antibiotic|mutation|gene|enzyme|deficiency|embryo|branchial|pouch|cleft|fetal|neonat/i]
+  ],
+  cardiac: [[3, /./]]
+};
+const _impCache = {};
+function importance(modId, q){
+  const k = modId + ':' + q.id;
+  if (_impCache[k] != null) return _impCache[k];
+  const text = (q.q || '') + ' ' + (q.sec || '') + ' ' + (q.src || '');
+  let best = 1;
+  (IMP_RULES[modId] || []).forEach(r => { if (r[1].test(text) && r[0] > best) best = r[0]; });
+  if (isMeq(q) && best < 3) best++;
+  _impCache[k] = best;
+  return best;
+}
+
+/* ---------- SPACED REPETITION ---------- */
+function qKey(modId, q){ return modId + ':' + q.id; }
+function srsAll(){ return loadJSON('srs', {}); }
+function srsGrade(modId, q, good){
+  const all = srsAll();
+  const k = qKey(modId, q);
+  const now = Date.now();
+  const c = all[k] || {e: 2.5, i: 0, r: 0, l: 0};
+  if (!good){
+    c.l++; c.r = 0;
+    c.e = Math.max(1.3, Math.round((c.e - 0.2) * 100) / 100);
+    c.i = 0;
+    c.d = now + 10 * 60 * 1000;
+  } else {
+    c.r++;
+    c.e = Math.min(3, Math.round((c.e + 0.05) * 100) / 100);
+    c.i = c.i === 0 ? 1 : c.i === 1 ? 3 : Math.round(c.i * c.e);
+    c.d = now + c.i * 86400000;
+  }
+  c.last = now;
+  all[k] = c;
+  saveJSON('srs', all);
+  return c;
+}
+function nextReviewText(c){
+  if (c.i === 0) return '⏰ التكرار المتباعد: هنراجعها تاني بعد 10 دقايق';
+  if (c.i === 1) return '⏰ التكرار المتباعد: هنراجعها تاني بكرة';
+  return '⏰ التكرار المتباعد: هنراجعها تاني بعد ' + c.i + (c.i >= 11 ? ' يوم' : ' أيام');
+}
+function srsStats(modId){
+  const all = srsAll();
+  const now = Date.now();
+  let due = 0, learned = 0, mastered = 0, fresh = 0;
+  getModule(modId).questions.forEach(q => {
+    const c = all[qKey(modId, q)];
+    if (!c){ fresh++; return; }
+    learned++;
+    if (c.d <= now) due++;
+    if (c.i >= 7) mastered++;
+  });
+  return {due, learned, mastered, fresh, total: getModule(modId).questions.length};
+}
+function modIdOf(q){
+  for (const m of getModules()){ if (m.questions.indexOf(q) !== -1) return m.id; }
+  return null;
+}
+
+function renderHome(){
+  let total = 0;
+  const grid = $('moduleGrid');
+  grid.innerHTML = '';
+  getModules().forEach(m => {
+    total += m.questions.length;
+    const best = loadJSON('best_' + m.id, null);
+    const card = document.createElement('div');
+    card.className = 'card mod-card';
+    card.innerHTML = `
+      <div class="mod-head"><span class="mod-icon">${m.icon}</span><div class="mod-name">${esc(m.name)}</div></div>
+      <div class="mod-meta">${esc(countText(m))}${best ? ' • أفضل نتيجة: ' + best.pct + '%' : ''}</div>
+      <div class="row" style="margin-top:6px">
+        <button class="btn primary" data-act="start">ابدأ الاختبار</button>
+        <button class="btn soft" data-act="review">مراجعة</button>
+        <a class="btn soft dl" data-act="dl" href="download/${m.id}.html" download="${m.id}-quiz.html" title="تحميل الموديول كملف يشتغل من غير إنترنت">⬇ تحميل</a>
+      </div>`;
+    card.addEventListener('click', (e) => {
+      const act = e.target && e.target.dataset ? e.target.dataset.act : null;
+      if (act === 'review') openReview(m.id);
+      else if (act === 'start') openSetup(m.id);
+    });
+    grid.appendChild(card);
+  });
+  const mcq = getModules().reduce((n, m) => n + moduleCounts(m).mcq, 0);
+  const meq = getModules().reduce((n, m) => n + moduleCounts(m).meq, 0);
+  const ospe = getModules().reduce((n, m) => n + moduleCounts(m).ospe, 0);
+  $('totalBadge').textContent = total + ' سؤال (' + mcq + ' MCQ + ' + meq + ' مقالي' + (ospe ? ' + ' + ospe + ' OSPE' : '') + ')';
+  renderSrPanel();
+}
+
+function renderSrPanel(){
+  let totalDue = 0, totalMastered = 0, total = 0, totalFresh = 0;
+  const rows = $('srMods');
+  rows.innerHTML = '';
+  getModules().forEach(m => {
+    const st = srsStats(m.id);
+    totalDue += st.due; totalMastered += st.mastered; total += st.total; totalFresh += st.fresh;
+    const row = document.createElement('div');
+    row.className = 'sr-row';
+    row.innerHTML = '<div><b>' + m.icon + ' ' + esc(m.name) + '</b><div class="mod-meta">مستحق اليوم: ' + st.due
+      + ' • متقن: ' + st.mastered + ' من ' + st.total + ' • لسه جديد: ' + st.fresh + '</div></div>';
+    const b = document.createElement('button');
+    b.className = 'btn soft';
+    b.textContent = '🎯 ابدأ مراجعة اليوم';
+    b.disabled = (st.due + st.fresh) === 0;
+    b.addEventListener('click', () => startDaily(m.id));
+    row.appendChild(b);
+    rows.appendChild(row);
+  });
+  $('srSummary').textContent = 'مستحق اليوم: ' + totalDue + ' سؤال • متقن: ' + totalMastered + ' من ' + total + ' • لسه ما ذاكرتهوش: '
+    + totalFresh + ' — تجاوب صح: السؤال يرجع لك بعد وقت أطول. تغلط: يرجع لك بسرعة.';
+  $('srStartAll').disabled = (totalDue + totalFresh) === 0;
+}
+
+function startDaily(modId){
+  const limit = 15;
+  const all = srsAll();
+  const now = Date.now();
+  const mods = modId ? [getModule(modId)] : getModules();
+  const due = [];
+  mods.forEach(m => m.questions.forEach(q => {
+    const c = all[qKey(m.id, q)];
+    if (c && c.d <= now) due.push({q, modId: m.id, due: c.d});
+  }));
+  due.sort((a, b) => a.due - b.due);
+  const items = due.slice(0, limit);
+  if (items.length < limit){
+    const need = limit - items.length;
+    if (modId){
+      const pool = shuffle(getModule(modId).questions.filter(q => !all[qKey(modId, q)]));
+      pool.sort((a, b) => importance(modId, b) - importance(modId, a));
+      pool.slice(0, need).forEach(q => items.push({q, modId}));
+    } else {
+      const queues = getModules().map(m => {
+        const arr = shuffle(m.questions.filter(q => !all[qKey(m.id, q)]));
+        arr.sort((a, b) => importance(m.id, b) - importance(m.id, a));
+        return arr.slice(0, 10).map(q => ({q, modId: m.id}));
+      });
+      let guard = 0;
+      while (items.length < limit && guard < 50){
+        let added = false;
+        queues.forEach(qd => { if (qd.length && items.length < limit){ items.push(qd.shift()); added = true; } });
+        if (!added) break;
+        guard++;
+      }
+    }
+  }
+  if (!items.length) return;
+  launchSession(items, { modId: modId || items[0].modId, modName: modId ? getModule(modId).name : 'مراجعة اليوم', recall: true, mode: 'daily' });
+}
+$('srStartAll').addEventListener('click', () => startDaily(null));
+
+/* ---------- SETUP ---------- */
+let setupMod = null;
+function openSetup(modId){
+  setupMod = getModule(modId);
+  $('setupTitle').textContent = setupMod.icon + ' ' + setupMod.name;
+  $('setupMeta').textContent = countText(setupMod);
+  const counts = {};
+  setupMod.questions.forEach(q => counts[q.sec] = (counts[q.sec] || 0) + 1);
+  const secs = Object.keys(counts).sort((a,b) => counts[b] - counts[a]);
+  const chips = $('sectionChips');
+  chips.innerHTML = '';
+  secs.forEach(s => {
+    const b = document.createElement('button');
+    b.className = 'chip on';
+    b.dataset.sec = s;
+    b.textContent = s + ' (' + counts[s] + ')';
+    b.addEventListener('click', () => { b.classList.toggle('on'); updatePickInfo(); });
+    chips.appendChild(b);
+  });
+  const seg = $('countSeg');
+  seg.innerHTML = '';
+  const opts = [10, 20, 50, 'all'];
+  const def = setupMod.questions.length > 20 ? 20 : 'all';
+  opts.forEach(o => {
+    const b = document.createElement('button');
+    b.className = 'chip' + (String(o) === String(def) ? ' on' : '');
+    b.dataset.count = o;
+    b.textContent = o === 'all' ? 'الكل' : o + ' سؤال';
+    b.addEventListener('click', () => { seg.querySelectorAll('.chip').forEach(x => x.classList.remove('on')); b.classList.add('on'); updatePickInfo(); });
+    seg.appendChild(b);
+  });
+  $('shuffleChk').checked = true;
+  $('onlyMcqChk').checked = false;
+  const fseg = $('focusSeg');
+  fseg.innerHTML = '';
+  [['all', 'كل الأسئلة'], ['first', '⭐ الأهم أولاً'], ['only', '⭐ الأهم فقط']].forEach(pair => {
+    const b = document.createElement('button');
+    b.className = 'chip' + (pair[0] === 'first' ? ' on' : '');
+    b.dataset.focus = pair[0];
+    b.textContent = pair[1];
+    b.addEventListener('click', () => {
+      fseg.querySelectorAll('.chip').forEach(x => x.classList.remove('on'));
+      b.classList.add('on');
+      updatePickInfo();
+    });
+    fseg.appendChild(b);
+  });
+  $('recallChk').checked = true;
+  updatePickInfo();
+  show('setup');
+}
+$('onlyMcqChk').addEventListener('change', updatePickInfo);
+$('recallChk').addEventListener('change', updatePickInfo);
+function currentFocus(){
+  const b = document.querySelector('#focusSeg .chip.on');
+  return b ? b.dataset.focus : 'first';
+}
+function focusedPool(){
+  let pool = pickedQuestions();
+  if (currentFocus() === 'only'){
+    const imp = pool.filter(q => importance(setupMod.id, q) >= 3);
+    if (imp.length) pool = imp;
+  }
+  return pool;
+}
+function selectedSecs(){
+  return Array.from(document.querySelectorAll('#sectionChips .chip.on')).map(b => b.dataset.sec);
+}
+function pickedQuestions(){
+  const secs = selectedSecs();
+  let pool = setupMod.questions.filter(q => secs.includes(q.sec));
+  if ($('onlyMcqChk').checked) pool = pool.filter(q => !isMeq(q));
+  return pool;
+}
+function currentCountChoice(){
+  const b = document.querySelector('#countSeg .chip.on');
+  return b ? b.dataset.count : 'all';
+}
+function updatePickInfo(){
+  const pool = focusedPool();
+  const choice = currentCountChoice();
+  const n = choice === 'all' ? pool.length : Math.min(parseInt(choice, 10), pool.length);
+  $('startBtn').disabled = pool.length === 0;
+  $('reviewBtn').disabled = pool.length === 0;
+  const meq = pool.filter(isMeq).length;
+  const ospeN = pool.filter(q => q.ospe && !isMeq(q)).length;
+  const parts = [];
+  if (meq) parts.push(meq + ' مقالي');
+  if (ospeN) parts.push(ospeN + ' OSPE بالصور');
+  const impN = setupMod ? pool.filter(q => importance(setupMod.id, q) >= 3).length : 0;
+  $('pickInfo').textContent = pool.length === 0 ? 'اختر قسماً واحداً على الأقل.'
+    : 'متاح ' + pool.length + ' سؤال' + (parts.length ? ' (منهم ' + parts.join(' + ') + ')' : '') + ' — منهم ⭐ ' + impN + ' سؤال مهم — سيظهر في الاختبار ' + n + ' سؤال.';
+}
+function shuffle(a){ const x = a.slice(); for(let i=x.length-1;i>0;i--){ const j = Math.floor(Math.random()*(i+1)); [x[i],x[j]]=[x[j],x[i]]; } return x; }
+
+function launchSession(items, opts){
+  state = {
+    modId: opts.modId || items[0].modId,
+    modName: opts.modName || '',
+    questions: items.map(x => x.q),
+    qMods: items.map(x => x.modId),
+    idx: 0,
+    answers: new Array(items.length).fill(null),
+    locked: false,
+    recall: !!opts.recall,
+    recallOpen: false,
+    recallText: '',
+    mode: opts.mode || 'quiz'
+  };
+  show('quiz');
+  renderQuestion();
+}
+function curModId(i){ return state.qMods ? state.qMods[i == null ? state.idx : i] : state.modId; }
+function startQuiz(){
+  const focus = currentFocus();
+  const pool = focusedPool();
+  if (!pool.length) return;
+  const choice = currentCountChoice();
+  const limit = (choice === 'all' || parseInt(choice, 10) >= pool.length) ? pool.length : parseInt(choice, 10);
+  const shuffleOn = $('shuffleChk').checked;
+  let qs = shuffleOn ? shuffle(pool) : pool.slice();
+  if (focus !== 'all'){
+    qs.sort((a, b) => importance(setupMod.id, b) - importance(setupMod.id, a));
+  }
+  qs = qs.slice(0, limit);
+  launchSession(qs.map(q => ({q, modId: setupMod.id})), { modId: setupMod.id, modName: setupMod.name, recall: $('recallChk').checked, mode: 'quiz' });
+}
+$('setupBack').addEventListener('click', () => { show('home'); renderHome(); });
+$('allSecsBtn').addEventListener('click', () => { document.querySelectorAll('#sectionChips .chip').forEach(b => b.classList.add('on')); updatePickInfo(); });
+$('noSecsBtn').addEventListener('click', () => { document.querySelectorAll('#sectionChips .chip').forEach(b => b.classList.remove('on')); updatePickInfo(); });
+$('startBtn').addEventListener('click', startQuiz);
+
+/* ---------- QUIZ ---------- */
+function scoreNow(){
+  return state.answers.reduce((n, a, i) => n + (isCorrect(state.questions[i], a) ? 1 : 0), 0);
+}
+function renderQuestion(){
+  const q = state.questions[state.idx];
+  const mid = curModId();
+  const imp = importance(mid, q);
+  state.locked = false;
+  state.recallOpen = false;
+  state.recallText = '';
+  $('qCounter').textContent = 'سؤال ' + (state.idx + 1) + ' من ' + state.questions.length;
+  $('qProgress').value = Math.round((state.idx / state.questions.length) * 100);
+  $('scoreBadge').textContent = '✔ ' + scoreNow() + ' صحيح';
+  $('qTags').innerHTML = '<span class="tag' + ((isMeq(q) || q.ospe) ? ' meq' : '') + '">' + (isMeq(q) ? 'سؤال مقالي MEQ' : (q.ospe ? 'محطة OSPE بالصورة' : 'اختيار من متعدد')) + '</span>'
+    + (imp >= 3 ? ' <span class="tag imp">⭐ سؤال مهم</span>' : '')
+    + ' <span class="tag">' + esc(q.sec) + (q.src ? ' • ' + esc(q.src) : '') + '</span>';
+  $('qText').textContent = q.q;
+  const qi = $('qImg');
+  if (qi){ if (q.img){ qi.src = q.img; qi.classList.remove('hidden'); } else { qi.classList.add('hidden'); qi.removeAttribute('src'); } }
+  const box = $('qOpts');
+  box.innerHTML = '';
+  const fb = $('qFb');
+  fb.className = 'fb hidden';
+  fb.innerHTML = '';
+  $('nextBtn').classList.add('hidden');
+  $('nextBtn').textContent = state.idx === state.questions.length - 1 ? 'عرض النتيجة 🏁' : 'السؤال التالي ⬅';
+
+  if (isMeq(q)){
+    box.className = 'meq-reveal';
+    const rb = document.createElement('button');
+    rb.className = 'reveal-btn';
+    rb.textContent = '🔎 اعرض نموذج الإجابة';
+    const ansBox = document.createElement('div');
+    ansBox.className = 'hidden';
+    ansBox.innerHTML = '<div class="model-answer"><div class="model-title">نموذج الإجابة</div>' + esc(q.ans) + '</div>'
+      + '<div class="selfgrade"><div class="hint">قيّم إجابتك بنفسك بعد ما تقارنها بالنموذج:</div>'
+      + '<button class="btn good" data-g="1">✅ عرفت أجاوب</button><button class="btn bad" data-g="0">❌ محتاج مراجعة</button></div>';
+    rb.addEventListener('click', () => { rb.classList.add('hidden'); ansBox.classList.remove('hidden'); });
+    ansBox.querySelectorAll('[data-g]').forEach(btn => btn.addEventListener('click', () => selfGrade(btn.dataset.g === '1', ansBox)));
+    box.appendChild(rb);
+    box.appendChild(ansBox);
+    return;
+  }
+
+  box.className = 'opts';
+  if (state.recall){
+    const rb = document.createElement('div');
+    rb.className = 'recall-box';
+    rb.innerHTML = '<div class="recall-hint">🧠 استرجاع نشط: فكّر في الإجابة أو اكتبها هنا قبل ما تشوف الاختيارات.</div>'
+      + '<textarea class="recall-area" id="recallInput" rows="2" placeholder="إجابتك (اختياري)..."></textarea>'
+      + '<button class="btn soft" id="recallShowBtn">اعرض الاختيارات ⬇</button>';
+    box.appendChild(rb);
+    rb.querySelector('#recallShowBtn').addEventListener('click', () => {
+      state.recallText = rb.querySelector('#recallInput').value || '';
+      state.recallOpen = true;
+      box.innerHTML = '';
+      renderOptions(q, box);
+    });
+    return;
+  }
+  state.recallOpen = true;
+  renderOptions(q, box);
+}
+function renderOptions(q, box){
+  box.className = 'opts';
+  q.o.forEach((o) => {
+    const b = document.createElement('button');
+    b.className = 'opt';
+    b.dataset.letter = o.l;
+    b.innerHTML = '<span class="let">' + esc(o.l) + '</span><span class="txt">' + esc(o.t) + '</span>';
+    b.addEventListener('click', () => pickOption(o.l));
+    box.appendChild(b);
+  });
+}
+function selfGrade(good, ansBox){
+  if (state.locked) return;
+  state.locked = true;
+  const q = state.questions[state.idx];
+  state.answers[state.idx] = { picked: 'self', correct: good };
+  const c = srsGrade(curModId(), q, good);
+  ansBox.querySelectorAll('[data-g]').forEach(b => b.disabled = true);
+  const fb = $('qFb');
+  fb.className = 'fb ' + (good ? 'ok' : 'bad');
+  fb.innerHTML = (good ? '<b>✅ تمام! قارن إجابتك بالنموذج وكمّل.</b>' : '<b>📖 راجع نموذج الإجابة كويس، وارجع له في المراجعة.</b>')
+    + '<div class="srs-next">' + nextReviewText(c) + '</div>';
+  $('scoreBadge').textContent = '✔ ' + scoreNow() + ' صحيح';
+  $('nextBtn').classList.remove('hidden');
+  $('nextBtn').focus({preventScroll:true});
+}
+function pickOption(letter){
+  if (state.locked || isMeq(state.questions[state.idx])) return;
+  if (state.recall && !state.recallOpen) return;
+  state.locked = true;
+  const q = state.questions[state.idx];
+  const correct = letter === q.a;
+  state.answers[state.idx] = { picked: letter, correct, recallText: state.recallText || '' };
+  const c = srsGrade(curModId(), q, correct);
+  const buttons = document.querySelectorAll('#qOpts .opt');
+  buttons.forEach(b => {
+    b.classList.add('locked');
+    if (b.dataset.letter === q.a) b.classList.add('correct');
+    if (b.dataset.letter === letter && !correct) b.classList.add('wrong');
+  });
+  const correctOpt = q.o.find(o => o.l === q.a);
+  const fb = $('qFb');
+  fb.className = 'fb ' + (correct ? 'ok' : 'bad');
+  let html = correct ? '<b>✅ إجابة صحيحة</b>' : '<b>❌ إجابة خاطئة</b> — الإجابة الصحيحة: <b>' + esc(q.a) + ') ' + esc(correctOpt ? correctOpt.t : '') + '</b>';
+  if (q.e) html += '<div class="expl"><b>الشرح:</b> ' + esc(q.e) + '</div>';
+  html += '<div class="srs-next">' + nextReviewText(c) + '</div>';
+  fb.innerHTML = html;
+  $('scoreBadge').textContent = '✔ ' + scoreNow() + ' صحيح';
+  $('nextBtn').classList.remove('hidden');
+  $('nextBtn').focus({preventScroll:true});
+}
+function nextQuestion(){
+  if (!state.locked) return;
+  if (state.idx === state.questions.length - 1){ finishQuiz(); return; }
+  state.idx++;
+  renderQuestion();
+  window.scrollTo({top:0});
+}
+$('nextBtn').addEventListener('click', nextQuestion);
+document.addEventListener('keydown', (e) => {
+  if (els.quiz.classList.contains('hidden')) return;
+  if (e.key === 'Enter' && state && state.locked){ e.preventDefault(); nextQuestion(); return; }
+  const n = parseInt(e.key, 10);
+  if (n >= 1 && n <= 9 && state && !state.locked && !isMeq(state.questions[state.idx]) && state.recallOpen){
+    const q = state.questions[state.idx];
+    if (q.o[n-1]) pickOption(q.o[n-1].l);
+  }
+});
+$('quitBtn').addEventListener('click', () => {
+  if (confirm('هل تريد الخروج من الاختبار؟')) { state = null; show('home'); renderHome(); }
+});
+
+/* ---------- RESULT ---------- */
+function finishQuiz(){
+  $('qProgress').value = 100;
+  const total = state.questions.length;
+  const right = scoreNow();
+  const pct = Math.round((right / total) * 100);
+  $('resScore').textContent = pct + '%';
+  let msg = 'شد حيلك في المذاكرة 💪';
+  if (pct >= 90) msg = 'ممتاز جداً! 🏆';
+  else if (pct >= 75) msg = 'نتيجة حلوة جداً 👏';
+  else if (pct >= 50) msg = 'كويس، كمّل مراجعة 📖';
+  $('resSub').textContent = 'إجابات صحيحة: ' + right + ' من ' + total + ' — ' + msg;
+  const singleMod = !state.qMods || state.qMods.every(x => x === state.modId);
+  if (singleMod){
+    const prev = loadJSON('best_' + state.modId, null);
+    if (!prev || pct > prev.pct) saveJSON('best_' + state.modId, {pct, date: Date.now()});
+  }
+  saveJSON('lastResult', {modId: state.modId, pct, right, total, date: Date.now()});
+  let dueNow = 0;
+  getModules().forEach(m => { dueNow += srsStats(m.id).due; });
+  $('resSrs').textContent = '📅 التكرار المتباعد شغال: اللي غلطت فيه هيرجع لك قريب، واللي عرفت إجابته هيرجع بعد فترة أطول. مستحق اليوم دلوقتي: ' + dueNow + ' سؤال.';
+  const wl = $('wrongList');
+  wl.innerHTML = '';
+  const wrong = state.questions.map((q, i) => ({q, a: state.answers[i]})).filter(x => !isCorrect(x.q, x.a));
+  const h = document.createElement('div');
+  h.className = 'card';
+  h.style.marginTop = '14px';
+  if (wrong.length){
+    h.innerHTML = '<b>مراجعة الأخطاء (' + wrong.length + ')</b>';
+    wl.appendChild(h);
+    wrong.forEach(x => wl.appendChild(reviewItem(x.q, x.a)));
+  } else {
+    h.innerHTML = '<b>🎉 مفيش أخطاء — كل الإجابات صحيحة!</b>';
+    wl.appendChild(h);
+  }
+  show('result');
+}
+function reviewItem(q, a){
+  const div = document.createElement('div');
+  div.className = 'review-item';
+  const rmid = modIdOf(q);
+  const rimp = rmid ? importance(rmid, q) : 1;
+  let html = (rimp >= 3 ? '<div><span class="pill ok">⭐ سؤال مهم</span></div>' : '') + '<div class="rq">' + esc(q.q) + '</div>';
+  if (a && a.recallText) html += '<div><span class="pill ok">إجابتك المكتوبة: ' + esc(a.recallText) + '</span></div>';
+  if (isMeq(q)){
+    if (a) html += '<div><span class="pill ' + (a.correct ? 'ok' : 'bad') + '">تقييمك: ' + (a.correct ? 'عرفت أجاوب ✅' : 'محتاج مراجعة ❌') + '</span></div>';
+    else html += '<div><span class="pill bad">لم تحل هذا السؤال</span></div>';
+    html += '<div class="model-answer" style="margin-top:8px"><div class="model-title">نموذج الإجابة</div>' + esc(q.ans) + '</div>';
+  } else {
+    const correctOpt = q.o.find(o => o.l === q.a);
+    html += '<div><span class="pill ok">الإجابة الصحيحة: ' + esc(q.a) + ') ' + esc(correctOpt ? correctOpt.t : '') + '</span></div>';
+    if (a && a.picked !== q.a){
+      const p = q.o.find(o => o.l === a.picked);
+      html += '<div><span class="pill bad">إجابتك: ' + esc(a.picked) + ') ' + esc(p ? p.t : '') + '</span></div>';
+    } else if (!a){
+      html += '<div><span class="pill bad">لم تجب على هذا السؤال</span></div>';
+    }
+    if (q.e) html += '<div class="expl" style="color:#475569;font-size:.9rem;margin-top:6px"><b>الشرح:</b> ' + esc(q.e) + '</div>';
+  }
+  div.innerHTML = html;
+  return div;
+}
+$('wrongToggle').addEventListener('click', () => { $('wrongList').scrollIntoView({behavior:'smooth'}); });
+$('homeBtn').addEventListener('click', () => { state = null; show('home'); renderHome(); });
+$('retryBtn').addEventListener('click', () => {
+  if (!state) { show('home'); renderHome(); return; }
+  const items = state.questions.map((q, i) => ({q, modId: curModId(i)}));
+  launchSession(shuffle(items), { modId: state.modId, modName: state.modName, recall: state.recall, mode: state.mode });
+});
+
+/* ---------- REVIEW MODE ---------- */
+function openReview(modId){
+  const m = getModule(modId);
+  $('reviewTitle').textContent = m.icon + ' ' + m.name + ' — ' + countText(m);
+  const list = $('reviewList');
+  list.innerHTML = '';
+  m.questions.forEach((q, i) => {
+    const d = document.createElement('details');
+    d.className = 'rev';
+    let html = '<summary>' + (i + 1) + '. ' + (importance(m.id, q) >= 3 ? '⭐ ' : '') + esc(q.q) + '</summary>';
+    if (q.img) html += '<img class="q-img small" src="' + esc(q.img) + '" alt="صورة السؤال">';
+    if (isMeq(q)){
+      html += '<div class="model-answer" style="margin-top:10px"><div class="model-title">نموذج الإجابة</div>' + esc(q.ans) + '</div>';
+    } else {
+      const correctOpt = q.o.find(o => o.l === q.a);
+      html += '<div style="margin-top:10px">';
+      q.o.forEach(o => {
+        const cls = o.l === q.a ? ' style="color:#15803d;font-weight:700"' : '';
+        html += '<div' + cls + '>' + esc(o.l) + ') ' + esc(o.t) + (o.l === q.a ? ' ✅' : '') + '</div>';
+      });
+      html += '</div>';
+      if (q.e) html += '<div class="expl" style="margin-top:8px;color:#475569;font-size:.9rem"><b>الشرح:</b> ' + esc(q.e) + '</div>';
+    }
+    html += '<div class="mod-meta" style="margin-top:8px">' + esc(q.sec) + (q.src ? ' • ' + esc(q.src) : '') + '</div>';
+    d.innerHTML = html;
+    list.appendChild(d);
+  });
+  show('review');
+}
+$('reviewBack').addEventListener('click', () => { show('home'); renderHome(); });
+$('reviewBtn').addEventListener('click', () => { if (setupMod) openReview(setupMod.id); });
+
+renderHome();
+
+/* ---------- PWA: install button + offline cache ---------- */
+let installEvt = null;
+const installBtn = $('installBtn');
+window.addEventListener('beforeinstallprompt', (ev) => {
+  ev.preventDefault(); installEvt = ev;
+  if (installBtn) installBtn.classList.remove('hidden');
+});
+if (installBtn) installBtn.addEventListener('click', async () => {
+  if (!installEvt) return;
+  installEvt.prompt();
+  try { await installEvt.userChoice; } catch(e){}
+  installEvt = null;
+  installBtn.classList.add('hidden');
+});
+window.addEventListener('appinstalled', () => { if (installBtn) installBtn.classList.add('hidden'); });
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}); });
+}
+</script>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"edd0c47c6a254954a191049eb4eb9b16","r":1,"spa":2}' crossorigin="anonymous"></script>
+</body>
+</html>

@@ -1,0 +1,819 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f766e">
+<meta name="description" content="بنك أسئلة موديولات الدم والتنفس والقلب — MCQ و MEQ مع شرح لكل إجابة صحيحة ومراجعة متباعدة.">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="كويز المذاكرة">
+<title>كويز — Blood (2nd year)</title>
+<style>
+  :root{
+    --bg:#f2f6fb; --card:#ffffff; --ink:#16243a; --muted:#6b7a90;
+    --brand:#0f766e; --brand2:#0d9488; --brand-soft:#e6f4f2;
+    --ok:#15803d; --ok-bg:#e8f7ee; --bad:#b91c1c; --bad-bg:#fdecec;
+    --line:#dfe7f1; --shadow:0 6px 22px rgba(20,40,70,.08);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--ink);
+    font-family:"Segoe UI",Tahoma,"Noto Kufi Arabic",Arial,sans-serif;line-height:1.65}
+  body{padding-bottom:40px}
+  .wrap{max-width:900px;margin:0 auto;padding:18px 14px}
+  header.top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0 18px}
+  header.top h1{font-size:1.5rem;margin:0}
+  header.top p{margin:2px 0 0;color:var(--muted);font-size:.92rem}
+  .badge{background:var(--brand-soft);color:var(--brand);padding:4px 10px;border-radius:999px;font-size:.8rem;font-weight:700;white-space:nowrap}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(255px,1fr));gap:14px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:var(--shadow)}
+  .btn.dl{text-decoration:none;display:inline-flex;align-items:center;gap:4px}
+  .mod-card{display:flex;flex-direction:column;gap:8px;cursor:pointer;transition:transform .12s ease, box-shadow .12s}
+  .mod-card:hover{transform:translateY(-2px)}
+  .mod-head{display:flex;align-items:center;gap:10px}
+  .mod-icon{font-size:1.7rem}
+  .mod-name{font-weight:800;font-size:1.06rem}
+  .mod-meta{color:var(--muted);font-size:.88rem}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .btn{border:0;border-radius:12px;padding:10px 18px;font-size:.95rem;font-weight:700;cursor:pointer;font-family:inherit;transition:opacity .12s}
+  .btn:hover{opacity:.92}
+  .btn.primary{background:var(--brand);color:#fff}
+  .btn.soft{background:var(--brand-soft);color:var(--brand)}
+  .btn.ghost{background:transparent;color:var(--muted);border:1px solid var(--line)}
+  .btn.good{background:var(--ok);color:#fff}
+  .btn.bad{background:var(--bad);color:#fff}
+  .btn:disabled{opacity:.5;cursor:default}
+  .hidden{display:none !important}
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;font-size:.86rem;cursor:pointer;font-family:inherit;user-select:none}
+  .chip.on{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:700}
+  .label{font-weight:800;margin:16px 0 8px;font-size:.98rem}
+  .seg{display:flex;gap:8px;flex-wrap:wrap}
+  .seg .chip{border-radius:10px}
+  .switch{display:inline-flex;align-items:center;gap:8px;cursor:pointer;user-select:none}
+  .switch input{width:18px;height:18px;accent-color:var(--brand)}
+  progress{width:100%;height:10px;border-radius:99px;overflow:hidden;border:0;background:#e3eaf3}
+  progress::-webkit-progress-bar{background:#e3eaf3}
+  progress::-webkit-progress-value{background:linear-gradient(90deg,var(--brand),var(--brand2))}
+  .q-top{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:.88rem;margin-bottom:8px;gap:8px;flex-wrap:wrap}
+  .tag{background:#eef2f8;color:#42546f;border-radius:8px;padding:2px 9px;font-size:.78rem}
+  .tag.meq{background:#fff3e0;color:#9a5b00}
+  .q-text{font-size:1.12rem;font-weight:700;margin:12px 0 14px;white-space:pre-wrap}
+  .opts{display:flex;flex-direction:column;gap:10px}
+  .opt{display:flex;gap:10px;align-items:flex-start;text-align:right;background:#fff;border:2px solid var(--line);border-radius:13px;
+    padding:11px 13px;cursor:pointer;font-family:inherit;font-size:1rem;color:var(--ink);line-height:1.55;transition:border-color .1s,background .1s}
+  .opt:hover:not(.locked){border-color:var(--brand2);background:#f7fcfc}
+  .opt .let{flex:0 0 28px;height:28px;border-radius:50%;background:#eef2f8;color:#42546f;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:.9rem;margin-top:1px}
+  .opt.correct{border-color:var(--ok);background:var(--ok-bg)}
+  .opt.correct .let{background:var(--ok);color:#fff}
+  .opt.wrong{border-color:var(--bad);background:var(--bad-bg)}
+  .opt.wrong .let{background:var(--bad);color:#fff}
+  .opt.locked{cursor:default}
+  .fb{margin-top:14px;border-radius:12px;padding:12px 14px;font-size:.96rem}
+  .fb.ok{background:var(--ok-bg);color:#14532d;border:1px solid #b7e4c7}
+  .fb.bad{background:var(--bad-bg);color:#7f1d1d;border:1px solid #f5c2c2}
+  .fb b{font-weight:800}
+  .fb .expl{margin-top:6px;color:#334155;font-size:.92rem}
+  .qfoot{display:flex;justify-content:flex-end;margin-top:16px}
+  .score-big{font-size:2.6rem;font-weight:900;color:var(--brand);text-align:center;margin:14px 0 2px}
+  .score-sub{text-align:center;color:var(--muted);margin-bottom:8px}
+  .review-item{border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:12px;background:#fff}
+  .review-item .rq{font-weight:800;margin-bottom:8px;white-space:pre-wrap}
+  .pill{display:inline-block;border-radius:8px;padding:2px 9px;font-size:.82rem;font-weight:700;margin:2px 0}
+  .pill.bad{background:var(--bad-bg);color:var(--bad)}
+  .pill.ok{background:var(--ok-bg);color:var(--ok)}
+  details.rev{border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-top:10px;background:#fff}
+  details.rev summary{cursor:pointer;font-weight:700;white-space:pre-wrap}
+  details.rev .a{margin-top:8px;color:var(--ok);font-weight:700}
+  .back-btn{background:none;border:0;color:var(--brand);font-weight:800;cursor:pointer;font-family:inherit;font-size:.95rem;padding:4px}
+  .empty{color:var(--muted);text-align:center;padding:30px}
+  footer.note{color:var(--muted);font-size:.8rem;text-align:center;margin-top:26px}
+  .q-img{display:block;max-width:100%;max-height:46vh;margin:0 auto 12px;border-radius:12px;border:1px solid var(--line);background:#fff}
+  .q-img.small{max-height:32vh;margin:8px 0}
+  /* MEQ */
+  .meq-reveal{display:flex;flex-direction:column;gap:10px}
+  .reveal-btn{background:#fff3e0;color:#9a5b00;border:2px solid #f3d29a;border-radius:13px;padding:12px 14px;font-family:inherit;font-size:1rem;font-weight:800;cursor:pointer;text-align:center}
+  .model-answer{background:#fbfcff;border:1px solid var(--line);border-right:4px solid var(--brand2);border-radius:12px;padding:12px 14px;white-space:pre-wrap;font-size:.97rem;line-height:1.75;max-height:55vh;overflow:auto}
+  .model-title{font-weight:800;color:var(--brand);margin-bottom:6px}
+  .selfgrade{margin-top:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  .selfgrade .hint{color:var(--muted);font-size:.88rem;width:100%}
+  .tag.imp{background:#fff7df;color:#8a5a00;font-weight:700}
+  .sr-panel{margin-bottom:14px}
+  .sr-row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0;border-top:1px dashed var(--line);margin-top:10px}
+  .sr-row .btn{padding:8px 14px;font-size:.88rem}
+  .recall-box{display:flex;flex-direction:column;gap:10px;background:#f7fbff;border:2px dashed #b9d6ef;border-radius:13px;padding:12px}
+  .recall-hint{font-size:.92rem;color:#2c5282;font-weight:700}
+  .recall-area{border:1px solid var(--line);border-radius:10px;padding:9px 11px;font-family:inherit;font-size:.95rem;resize:vertical}
+  .srs-next{margin-top:8px;font-size:.86rem;color:var(--muted);font-weight:600}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>📝 كويز المراجعة التفاعلي</h1>
+      <p>موديول الدم • موديول التنفس • موديول القلب • موديول القلب والأوعية — MCQ و MEQ</p>
+    </div>
+    <div class="row" style="gap:8px;justify-content:flex-end">
+      <button class="btn soft hidden" id="installBtn" style="white-space:nowrap">⬇️ تثبيت التطبيق</button>
+      <span class="badge" id="totalBadge"></span>
+    </div>
+  </header>
+
+  <!-- HOME -->
+  <section id="home">
+    <div class="card sr-panel">
+      <div class="row" style="justify-content:space-between">
+        <div>
+          <b>📅 التكرار المتباعد — مراجعة اليوم</b>
+          <div class="mod-meta" id="srSummary"></div>
+        </div>
+        <button class="btn primary" id="srStartAll">ابدأ مراجعة اليوم</button>
+      </div>
+      <div id="srMods"></div>
+    </div>
+    <div class="grid" id="moduleGrid"></div>
+    <footer class="note">الأسئلة والإجابات مسحوبة من ملفاتك. أسئلة MEQ تظهر بنموذج الإجابة وتقيّم نفسك بنفسك. التكرار المتباعد بيرجّع لك كل سؤال في الوقت المناسب، ووضع الاسترجاع النشط يخليك تفكر قبل ما تشوف الاختيارات.</footer>
+  </section>
+
+  <!-- SETUP -->
+  <section id="setup" class="hidden">
+    <button class="back-btn" id="setupBack">→ العودة للرئيسية</button>
+    <div class="card" style="margin-top:10px">
+      <h2 id="setupTitle" style="margin:4px 0 2px"></h2>
+      <p class="mod-meta" id="setupMeta"></p>
+      <div class="label">اختر الأقسام / المواد (اضغط لاختيار/إلغاء):</div>
+      <div class="chips" id="sectionChips"></div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn ghost" id="allSecsBtn">تحديد الكل</button>
+        <button class="btn ghost" id="noSecsBtn">إلغاء الكل</button>
+      </div>
+      <div class="label">عدد الأسئلة في الاختبار:</div>
+      <div class="seg" id="countSeg"></div>
+      <div class="label">ترتيب الأسئلة:</div>
+      <div class="row">
+        <label class="switch"><input type="checkbox" id="shuffleChk" checked> ترتيب عشوائي</label>
+        <label class="switch"><input type="checkbox" id="onlyMcqChk"> أسئلة MCQ فقط (بدون MEQ)</label>
+      </div>
+      <div class="label">التركيز على الأهم:</div>
+      <div class="seg" id="focusSeg"></div>
+      <div class="row" style="margin-top:10px">
+        <label class="switch"><input type="checkbox" id="recallChk" checked> وضع الاسترجاع النشط: فكّر/اكتب الإجابة قبل ما تشوف الاختيارات</label>
+      </div>
+      <div class="row" style="margin-top:20px">
+        <button class="btn primary" id="startBtn">ابدأ الاختبار</button>
+        <button class="btn soft" id="reviewBtn">وضع المراجعة (كل الأسئلة بالإجابات)</button>
+      </div>
+      <p class="mod-meta" id="pickInfo" style="margin-top:10px"></p>
+    </div>
+  </section>
+
+  <!-- QUIZ -->
+  <section id="quiz" class="hidden">
+    <div class="card">
+      <div class="q-top">
+        <span id="qCounter"></span>
+        <span><span class="badge" id="scoreBadge"></span></span>
+      </div>
+      <progress id="qProgress" value="0" max="100"></progress>
+      <div class="q-top" style="margin-top:12px">
+        <span id="qTags"></span>
+        <button class="back-btn" id="quitBtn">إنهاء الخروج</button>
+      </div>
+      <img id="qImg" class="q-img hidden" alt="صورة السؤال">
+      <div class="q-text" id="qText"></div>
+      <div class="opts" id="qOpts"></div>
+      <div class="fb hidden" id="qFb"></div>
+      <div class="qfoot">
+        <button class="btn primary hidden" id="nextBtn">السؤال التالي ⬅</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- RESULT -->
+  <section id="result" class="hidden">
+    <div class="card">
+      <div class="score-big" id="resScore"></div>
+      <div class="score-sub" id="resSub"></div>
+      <div class="mod-meta" id="resSrs" style="text-align:center"></div>
+      <div class="row" style="justify-content:center;margin-top:14px">
+        <button class="btn primary" id="retryBtn">إعادة الاختبار</button>
+        <button class="btn soft" id="wrongToggle">مراجعة الأخطاء</button>
+        <button class="btn ghost" id="homeBtn">الرئيسية</button>
+      </div>
+    </div>
+    <div id="wrongList"></div>
+  </section>
+
+  <!-- REVIEW -->
+  <section id="review" class="hidden">
+    <button class="back-btn" id="reviewBack">→ العودة للرئيسية</button>
+    <div class="card" style="margin-top:10px">
+      <h2 id="reviewTitle" style="margin:4px 0"></h2>
+      <p class="mod-meta">اضغط على أي سؤال لعرض الإجابة الصحيحة أو نموذج الإجابة.</p>
+    </div>
+    <div id="reviewList"></div>
+  </section>
+</div>
+
+<script>
+const QUIZ_DATA = {"modules":[{"id":"blood","name":"Blood (2nd year)","icon":"🩸","questions":[{"q":"1- Describe the clinical picture in patients infected with Wuchereria bancrofti parasite?","ans":"Wuchereria bancrofti causes lymphatic filariasis (elephantiasis). Clinical picture:\n1. Asymptomatic (endemic normal): most infected people have no symptoms but microfilaremia is present (nocturnal periodicity — microfilariae appear in blood at night).\n2. Acute (inflammatory) stage: recurrent attacks of fever with lymphangitis (retrograde lymphangitis), lymphadenitis, funiculitis, epididymo-orchitis; the lymphatics become thickened and painful — \"filarial fever\"; allergic manifestations (urticaria, eosinophilia, tropical pulmonary eosinophilia with nocturnal cough/wheeze).\n3. Chronic (obstructive) stage: after years of repeated inflammation the lymphatics are blocked → lymph oedema → hydrocele (most common), elephantiasis of the scrotum, penis, leg or arm (thick, rough, pachydermatous skin with lymph varices), chyluria (lymph in urine), chylous ascites, lymph scrotum, elephantiasis of the breast (rare).\n4. Diagnosis: microfilariae in peripheral blood at night (thick film/ Knott's concentration), filarial antigen test, ultrasound (filarial dance sign), eosinophilia.\n5. Complications: secondary bacterial infection of elephantiasis, nephrotic syndrome from chyluria, tropical pulmonary eosinophilia.\n\nعربي: داء الفيل (Wuchereria bancrofti): مرحلة بدون أعراض مع ميكروفيلاريا ليلية، ثم هجمات حادة من الحمى والتهاب الأوعية اللمفاوية والخصية، ثم انسداد لمفاوي مزمن يؤدي إلى القيلة المائية (hydrocele) وتضخم الأطراف والسكروم وتشيلوريا (سائل لمفاوي في البول).","src":"MEQs BLOOD MODULE.pdf","sec":"MEQ — Blood (old exams)","type":"meq","id":1},{"q":"2. A 27-year patient with icterus (obstructive jaundice) and pain in the right epigastrium was hospitalised. He was pale, feverish and has chills. Laboratory findings: prolonged prothrombin time, elevated total cholesterol.\nA. Mention why the prothrombin time is prolonged (bleeding) and underlying mechanism? (2 marks)\n3. Mention substances improving the absorption of iron? (1 mark)\n4. List tributaries of the thoracic duct? (1 mark)","ans":"2A — Prolonged prothrombin time in obstructive jaundice:\n• Mechanisms:\n(a) Bile is not delivered to the intestine → fat and fat-soluble vitamins (A, D, E, K) are not absorbed → vitamin K deficiency. Vitamin K is the cofactor of γ-glutamyl carboxylase that converts glutamate residues to γ-carboxyglutamate in clotting factors II (prothrombin), VII, IX, X and proteins C and S. Without vitamin K these factors cannot bind Ca2+ to phospholipid membranes and are inactive → prolonged PT (factor VII has the shortest half-life, so PT is the earliest and most sensitive test).\n(b) Cholestasis also damages hepatocytes → decreased synthesis of clotting factors.\n(c) Possibly DIC or sepsis from cholangitis.\n• Elevated total cholesterol: cholestasis → retention of biliary cholesterol and formation of lipoprotein X; decreased hepatic cholesterol catabolism.\n• Treatment: vitamin K injection; treat the cause of obstruction.\n\n3 — Substances that improve iron absorption:\n• Ascorbic acid (vitamin C) — reduces Fe3+ to Fe2+ and forms a soluble chelate.\n• Meat, fish and poultry (\"meat factor\") — increase absorption of non-haem iron.\n• Organic acids (citric, malic, tartaric in fruits), amino acids (cysteine, histidine, lysine), sugars (fructose).\n• Gastric HCl and pepsin (help solubilise iron); Vitamin A.\n• Avoiding inhibitors: tea/coffee (tannins), phytates in cereals, calcium/milk, antacids, tetracycline.\n\n4 — Tributaries of the thoracic duct:\n• It begins at the cisterna chyli (L1–L2) formed by the right and left lumbar trunks and the intestinal trunk.\n• Tributaries along its course: descending/ascending intercostal trunks, left bronchomediastinal trunk, left subclavian trunk, left jugular trunk (which join it near its termination at the left venous angle), efferent vessels from the left anterior mediastinal, tracheobronchial and posterior intercostal lymph nodes.\n• It drains lymph from both lower limbs, pelvis, abdomen, left half of thorax and left upper limb, and the left side of the head and neck.\n\nعربي: طول زمن البروثرومبين في الانسداد الصفراوي سببه نقص فيتامين K (يُنتج البروتين II وVII وIX وX وC وS) بسبب عدم absorption الدهون، مع تلف خلايا الكبد. امتصاص الحديد يزيد بفيتامين C واللحم والأحماض العضوية، ويقل بالشاي والقهوة والفيتات والكالسيوم. القناة الصدرية تتكون من القنوات القطنية والأمعاء وتصب فيها جذوع من الناحية اليسرى (subclavian/jugular/bronchomediastinal).","src":"MEQs BLOOD MODULE.pdf","sec":"MEQ — Blood (old exams)","type":"meq","id":2},{"q":"5. A 2 months and 20 days male, presented for bleeding from the injection sites of the first dose of hexavalent and pneumococcal vaccine. Blood tests showed a hemoglobin level of 7.8 g/dl and coagulation profile showed low values of some factors. After vitamin ?? administration, a normalization of the coagulation parameters was observed.\nA. Mention the name of this vitamin & its role in blood clotting? (1 mark)","ans":"The vitamin is vitamin K (vitamin K1, phylloquinone). The picture is haemorrhagic disease of the newborn (vitamin K deficiency bleeding, VKDB) — the newborn store of vitamin K is low, breast milk contains little, and the gut is not yet colonised by vitamin K-producing bacteria.\n\nRole of vitamin K in blood clotting:\n• It is the essential cofactor of the microsomal enzyme γ-glutamyl carboxylase in the liver.\n• It converts specific glutamate (Glu) residues in the amino-terminal Gla domain of factors II (prothrombin), VII, IX, X and proteins C, S and Z into γ-carboxyglutamate (Gla).\n• The Gla residues chelate Ca2+ and bind the clotting factors to the negatively charged phospholipid surface (platelet factor 3) of activated platelets — a necessary step for the coagulation cascade.\n• In vitamin K deficiency, PIVKA (proteins induced by vitamin K absence) are formed — inactive decarboxylated factors → prolonged PT (and aPTT), bleeding.\n• Warfarin is a vitamin K antagonist (inhibits vitamin K epoxide reductase).\n• Prevention: vitamin K1 1 mg IM at birth.\n\nعربي: الفيتامين هو K؛ دوره أنه يعمل كعامل مساعد لإنزيم γ-glutamyl carboxylase الذي يحول الجلوتامات إلى γ-carboxyglutamate في العوامل II وVII وIX وX والبروتين C وS، وهذا ضروري لارتباط هذه العوامل بالكالسيوم وأسطح الصفائح. نقصه عند حديثي الولادة يسبب نزف (مرض النزف الوليدي) ويُعالج بحقنة فيتامين K.","src":"MEQs BLOOD MODULE.pdf","sec":"MEQ — Blood (old exams)","type":"meq","id":3},{"q":"Q2: Enumerate different types of leukocytes. (10 Marks)\nQ3: Discuss lab. diagnosis of HIV infection. (10 Marks)\nQ4: A young child aged 12 years attended the outpatient clinic complaining of easy fatigability for the last 5 months. His mother noticed that he was not performing well at school. The child usually helps his father who is a farmer. (10 Marks)\na- Name a parasitic infection that may cause these symptoms.\nb- How would you confirm diagnosis of this parasitic infection?\nc- Name the diagnostic stage for the suspected parasitic infection.\nd- How did this patient catch this infection?\ne- Explain the listed symptoms based on your diagnosis?\nf- What are the expected findings if CBC was done?","ans":"Q2 — Types of leukocytes (WBCs):\nA. Granulocytes (polymorphonuclear; with specific granules):\n1. Neutrophils 50–70%: phagocytosis and killing of bacteria; first responders.\n2. Eosinophils 1–4%: allergy and defence against helminths (kill parasites with major basic protein); phagocytosis of antigen–antibody complexes.\n3. Basophils 0.5–1%: release histamine, heparin, leukotrienes; mediate immediate hypersensitivity reactions.\nB. Agranulocytes:\n4. Lymphocytes 20–40%: B lymphocytes (humoral immunity → plasma cells and antibodies), T lymphocytes (cell-mediated immunity; CD4 helper and CD8 cytotoxic), NK cells (innate killing of virus-infected and tumour cells).\n5. Monocytes 2–8%: circulate 1–3 days, then enter tissues → macrophages (phagocytosis, antigen presentation) and osteoclasts/dendritic cells.\nTotal WBC count: 4,000–11,000/mm3 adults.\n\nQ3 — Laboratory diagnosis of HIV infection:\n1. Screening (initial) tests:\n• ELISA 4th generation — detects HIV p24 antigen AND anti-HIV antibodies (IgM/IgG); high sensitivity; negative test with recent exposure needs repeat after the window period (2–6 weeks).\n• Rapid diagnostic tests (immunochromatographic, oral fluid or finger-prick); home self-tests.\n2. Confirmation:\n• Western blot (antibodies to viral proteins gp120/160, gp41, p24) or line immunoassay.\n• Nucleic acid amplification tests (NAT): HIV RNA PCR — used in acute infection (window period), in neonates (DNA PCR) and to measure viral load for monitoring.\n• p24 antigen assay (used in infants and early infection).\n3. Monitoring:\n• CD4+T-cell count for immune status/staging and opportunistic infection prophylaxis.\n• HIV RNA viral load for response to ART (aim undetectable <50 copies/mL); resistance genotyping.\n4. Other: full blood count, screening for HBV/HCV, TB, syphilis, STIs; partner testing and counselling.\n(The diagnostic algorithm: positive screening test must be confirmed by a second/third test before the diagnosis of HIV is established.)\n\nQ4 — Child aged 12, fatigue and poor school performance, farmer family:\na. Parasitic infection: HOOKWORM (Ancylostoma duodenale or Necator americanus) causing chronic iron-deficiency anaemia (ancylostomiasis).\nb. Confirm diagnosis: stool examination for hookworm eggs (direct saline film, formalin-ether concentration, Kato-Katz to quantify the egg load); CBC (microcytic hypochromic anaemia, eosinophilia, low ferritin); sometimes occult blood in stool.\nc. Diagnostic stage: hookworm EGGS in the stool (oval, thin clear shell, containing a 4-cell stage in fresh stool).\nd. How acquired: filariform larva (L3) from contaminated soil penetrates the skin (barefoot walking — \"ground itch\"), or ingestion of larvae; the child helps his farmer father working barefoot in fields using human faeces (night soil) as fertiliser.\ne. Symptoms explained: adult worms attach to the mucosa of the small intestine with their teeth/cutting plates and feed on blood; the anticoagulant they secrete causes chronic blood loss (0.03–0.2 mL/worm/day) → depletion of iron stores → iron deficiency anaemia → easy fatigue, pallor, poor growth, poor school performance; malnutrition. Larval lung migration may cause cough and wheezing (Löffler syndrome).\nf. CBC: low Hb (microcytic hypochromic anaemia), low MCV/MCH, low serum iron and ferritin with high TIBC, eosinophilia, maybe thrombocytosis; stool positive for occult blood and hookworm eggs.\n\nعربي: كرات الدم البيضاء: محببة (نيوتروفيل، إيزينوفيل، باسوفيل) وغير محببة (لمفاويات، مونوسيتات). تشخيص HIV: ELISA من الجيل الرابع (أنتيجين+أجسام مضادة) ثم تأكيد بـWestern blot أو PCR، ومتابعة بCD4 وViral load. الطفل الفلاح: عدوى الدودة الخطافية (hookworm) تسبب أنيميا نقص الحديد؛ التشخيص ببيض في البراز (4 خلايا)، والعدوى باختراق اليرقة للجلد الحافي؛ الأنيميا تفسر الإجهاد وضعف التحصيل، والـCBC يظهر أنيميا صغيرة الكريات مع إيزينوفليا.","src":"MEQs BLOOD MODULE.pdf","sec":"MEQ — Blood (old exams)","type":"meq","id":4},{"q":"Case Scenario: A 35-year-old male farmer from Southeast Asia presents to the clinic with complaints of severe fatigue and shortness of breath (dyspnea). He reports chronic, dark stools (melena), and a vesicular, intensely itchy rash (ground itch) on his feet that he experienced several months ago after working barefoot in a muddy rice paddy. His blood tests show Microcytic Hypochromic Anemia (low Hb, low MCV, low MCH) and marked Eosinophilia.\nQuestion: What is the most likely causative parasite and what pathogenic mechanism is causing his current anemia?","ans":"Most likely parasite: HOOKWORM — Necator americanus (or Ancylostoma duodenale), acquired by skin penetration of the filariform larva (L3) from contaminated wet soil (rice paddy) → \"ground itch\" at the entry site.\nMechanism of anaemia:\n• The adult worms live in the small intestine and attach to the mucosa with their buccal capsule (cutting plates of N. americanus / teeth of A. duodenale).\n• They lacerate the mucosa, ingest blood and secrete anticoagulant peptides and hyaluronidase that keep the bite wound bleeding.\n• Blood loss: about 0.03 mL/worm/day for N. americanus and 0.1–0.2 mL/worm/day for A. duodenale; a moderate load causes chronic blood loss → depletion of iron stores → iron deficiency (microcytic hypochromic) anaemia → fatigue and dyspnoea.\n• The worms also move from one site to another, leaving bleeding ulcers; hypoalbuminaemia from protein loss adds to the picture. Eosinophilia is due to the tissue-migrating larvae (Löffler syndrome).\n• Melena = digested blood from the upper small bowel.\nDiagnosis: stool for hookworm eggs (oval, thin clear shell, 4–8 cell stage); treatment: albendazole/mebendazole + iron.\n\nعربي: الدودة الخطافية (hookworm) تسبب أنيميا نقص الحديد لأن البالغة تلتصق بجدار الأمعاء الدقيقة وتمتص الدم وتفرز مضادات تخثر، فيحدث نزف مزمن وفقدان حديد (melena)؛ والحكة الأرضية سببها اختراق اليرقة للجلد، والإيزينوفليا من هجرة اليرقات في الأنسجة.","src":"MEQs BLOOD MODULE.pdf","sec":"MEQ — Parasitology short questions","type":"meq","id":5},{"q":"Case Scenario: A 6-year-old malnourished child is brought in by his mother due to persistent blood and mucus in his stool (dysentery), abdominal pain, and observed protrusion of tissue from his anus. On sigmoidoscopy, the rectal mucosa is found to be hyperemic and edematous, with several whitish, thread-like worms hanging from the mucosa. Stool examination reveals barrel-shaped eggs with two clear polar plugs.\nQuestion: Identify the parasite and explain the primary cause of the rectal prolapse observed in this patient.","ans":"Parasite: Trichuris trichiura (the whipworm).\n• It is a geohelminth; infection acquired by ingestion of embryonated eggs from contaminated soil/food (fecal-oral route).\n• Adult worm: whip-shaped — slender anterior end (stichosome) embedded in the mucosa of the caecum/ascending colon, thick posterior end free in the lumen. Diagnostic stage: barrel-shaped (lemon-shaped) brown egg with two clear mucoid polar plugs.\nCause of rectal prolapse:\n• Heavy infection (trichurial dysentery syndrome): many worms embedded in the whole colon and rectum → chronic inflammation, hyperaemia and oedema of the rectal mucosa.\n• The child has tenesmus (constant painful straining), chronic diarrhoea with blood and mucus, and malnutrition → loss of perirectal fat and muscle weakness/atony.\n• Repeated straining on an oedematous, hypotonic rectum pushes the rectal mucosa out through the anus → rectal prolapse.\nTreatment: mebendazole/albendazole; treat anaemia and malnutrition. Prevention: sanitation, latrines, washing vegetables, avoiding faecal contamination of soil.\n\nعربي: الطفيل هو Trichuris trichiura (الدودة السوطية) وبيضها برميلي الشكل ذو سدادتين قطبيتين شفافتين. تداخل عدد كبير من الديدان في القولون والمستقيم يسبب التهاباً وتورماً وارتشاحاً للمخاطية، مع زحير شديد وإسهال دموي وسوء تغذية، وكثرة الحزق على مستقيم متورم ضعيف تؤدي إلى هبوط المستقيم (rectal prolapse).","src":"MEQs BLOOD MODULE.pdf","sec":"MEQ — Parasitology short questions","type":"meq","id":6},{"q":"Case Scenario: A 22-year-old student, returning from a backpacking trip, develops fever, dry cough, and wheezing (Loeffler's syndrome). A subsequent stool sample is positive for oval, thin-shelled eggs containing a four-cell stage. When questioned, the patient recalls walking on a beach in a developing country and later developing a rash on his foot.\nQuestion: Describe the path the infective stage of this parasite took from the point of skin penetration to the pharynx, and name the infective stage.","ans":"Parasite: hookworm (Ancylostoma duodenale / Necator americanus).\nInfective stage: the FILARIFORM LARVA (L3), the third-stage larva found in contaminated soil/sand (beach).\nPath after skin penetration:\n1. L3 penetrates the skin of the foot (rash = \"ground itch\") → enters subcutaneous venules or lymphatics.\n2. Bloodstream → right side of the heart → pulmonary arteries → lungs (alveolar capillaries).\n3. Larva breaks out into the alveoli → moults to L4 → migrates up the bronchioles, bronchi and trachea (ciliary escalator).\n4. Reaches the pharynx → epiglottis → swallowed (with sputum) into the oesophagus.\n5. Stomach → reaches the small intestine (duodenum/jejunum) where it matures to the adult worm and attaches to the mucosa.\n(During the lung migration the larvae cause Löffler's syndrome: fever, dry cough, wheezing, eosinophilia.) Eggs appear in the stool about 6–8 weeks after infection.\n\nعربي: المرحلة المعدية هي اليرقة الخيطية (filariform L3) في التربة الملوثة: تخترق جلد القدمين (ground itch) ثم تدخل الدم أو اللمف → القلب الأيمن → الرئتان (حويصلات هوائية) → تطلع الشعيبات والقصبة → البلعوم → تُبلع إلى المريء والمعدة → الأمعاء الدقيقة فتكتمل لبالغة. أثناء المرور بالرئة تحدث متلازمة لوفلر.","src":"MEQs BLOOD MODULE.pdf","sec":"MEQ — Parasitology short questions","type":"meq","id":7},{"q":"1- What are the two geohelminthic parasites primarily responsible for Microcytic Hypochromic Anemia?","ans":"Ancylostoma duodenale and Necator americanus (the two hookworms).\n\nعربي: إجابة قصيرة نموذجية — راجع النقطة العلمية في السؤال.","src":"MEQs BLOOD MODULE.pdf","sec":"MEQ — Parasitology short questions","type":"meq","id":8},{"q":"2- Name the infective stage of Ancylostoma duodenale and its mode of infection.","ans":"Infective stage: filariform larva (L3). Mode: active skin penetration (barefoot on contaminated soil) and also by oral ingestion of larvae.\n\nعربي: إجابة قصيرة نموذجية — راجع النقطة العلمية في السؤال.","src":"MEQs BLOOD MODULE.pdf","sec":"MEQ — Parasitology short questions","type":"meq","id":9},{"q":"3- Describe the characteristic appearance of the Trichuris trichiura egg when found in feces.","ans":"Barrel- (lemon-shaped) yellowish-brown egg, thick smooth shell, with a clear mucoid plug at each pole (two polar plugs); unembryonated when passed in stool.\n\nعربي: إجابة قصيرة نموذجية — راجع النقطة العلمية في السؤال.","src":"MEQs BLOOD MODULE.pdf","sec":"MEQ — Parasitology short questions","type":"meq","id":10},{"q":"4- What is the primary cause of Loeffler's syndrome in a hookworm infection?","ans":"The migration of the larvae (L3/L4) through the lungs: the larvae break out of alveolar capillaries into the alveoli and provoke a hypersensitivity/inflammatory reaction (eosinophilic pneumonitis) — fever, cough, wheezing, dyspnoea and eosinophilia.\n\nعربي: إجابة قصيرة نموذجية — راجع النقطة العلمية في السؤال.","src":"MEQs BLOOD MODULE.pdf","sec":"MEQ — Parasitology short questions","type":"meq","id":11},{"q":"5- Which clinical finding, often associated with severe anemia and malnutrition, is defined as the craving to eat non-food substances like mud or dirt?","ans":"Pica.\n\nعربي: إجابة قصيرة نموذجية — راجع النقطة العلمية في السؤال.","src":"MEQs BLOOD MODULE.pdf","sec":"MEQ — Parasitology short questions","type":"meq","id":12},{"q":"6- What is the crucial substance secreted by the adult hookworm that contributes directly to chronic blood loss?","ans":"Anticoagulant substance(s) — a factor Xa inhibitor anticoagulant peptide (and platelet anti-aggregating peptides) secreted by the worm, which keeps the bite wound bleeding; plus hyaluronidase.\n\nعربي: إجابة قصيرة نموذجية — راجع النقطة العلمية في السؤال.","src":"MEQs BLOOD MODULE.pdf","sec":"MEQ — Parasitology short questions","type":"meq","id":13},{"q":"7- After penetrating the skin, the hookworm larva uses the bloodstream to reach the right side of the heart. Which organ is its immediate next destination for continued migration?","ans":"The lungs (pulmonary capillaries → alveoli).\n\nعربي: إجابة قصيرة نموذجية — راجع النقطة العلمية في السؤال.","src":"MEQs BLOOD MODULE.pdf","sec":"MEQ — Parasitology short questions","type":"meq","id":14},{"q":"8- What is the diagnostic stage of hookworm found in the feces, and what cell stage is typically visible inside the egg?","ans":"Diagnostic stage: the egg in stool. Inside the fresh egg a 4-cell stage (blastomeres; 4–8 cells) is visible.\n\nعربي: إجابة قصيرة نموذجية — راجع النقطة العلمية في السؤال.","src":"MEQs BLOOD MODULE.pdf","sec":"MEQ — Parasitology short questions","type":"meq","id":15},{"q":"9- What long-term developmental consequence can severe hookworm infection cause in children?","ans":"Growth retardation and impaired physical and cognitive development (learning difficulties, poor school performance) due to chronic iron-deficiency anaemia and malnutrition.\n\nعربي: إجابة قصيرة نموذجية — راجع النقطة العلمية في السؤال.","src":"MEQs BLOOD MODULE.pdf","sec":"MEQ — Parasitology short questions","type":"meq","id":16},{"q":"10- Which anatomical structure does the adult hookworm use to attach to the mucosa of the small intestine?","ans":"The buccal capsule: two pairs of chitinous teeth in Ancylostoma duodenale or cutting plates in Necator americanus.\n\nعربي: إجابة قصيرة نموذجية — راجع النقطة العلمية في السؤال.","src":"MEQs BLOOD MODULE.pdf","sec":"MEQ — Parasitology short questions","type":"meq","id":17},{"q":"11- Name the parasite associated with Megaloblastic Anemia due to vitamin B12 deficiency.","ans":"Diphyllobothrium latum (fish tapeworm), which competes with the host for vitamin B12.\n\nعربي: إجابة قصيرة نموذجية — راجع النقطة العلمية في السؤال.","src":"MEQs BLOOD MODULE.pdf","sec":"MEQ — Parasitology short questions","type":"meq","id":18},{"q":"12- In a heavy Trichuris trichiura infection, which complication is primarily caused by edema of the rectum?","ans":"Rectal prolapse (from tenesmus/straining on the oedematous rectum).\n\nعربي: إجابة قصيرة نموذجية — راجع النقطة العلمية في السؤال.","src":"MEQs BLOOD MODULE.pdf","sec":"MEQ — Parasitology short questions","type":"meq","id":19},{"q":"13- What part of the adult Trichuris trichiura worm is used for mucosal attachment in the large intestine (cecum)?","ans":"The slender, thread-like anterior end (oesophageal/stichosome part) is embedded in the mucosa.\n\nعربي: إجابة قصيرة نموذجية — راجع النقطة العلمية في السؤال.","src":"MEQs BLOOD MODULE.pdf","sec":"MEQ — Parasitology short questions","type":"meq","id":20},{"q":"14- Give one distinct pathological difference between A. duodenale and N. americanus.","ans":"A. duodenale has two pairs of cutting teeth and causes more blood loss (0.1–0.2 mL/day/worm); N. americanus has semilunar cutting plates and causes less blood loss (about 0.03 mL/day).\n\nعربي: إجابة قصيرة نموذجية — راجع النقطة العلمية في السؤال.","src":"MEQs BLOOD MODULE.pdf","sec":"MEQ — Parasitology short questions","type":"meq","id":21},{"q":"15- How is the Trichuris trichiura infection acquired by the definitive host (man)?","ans":"By ingestion of embryonated eggs from contaminated soil, food or water (fecal-oral route), e.g. eating unwashed vegetables grown in night soil.\n\nعربي: إجابة قصيرة نموذجية — راجع النقطة العلمية في السؤال.","src":"MEQs BLOOD MODULE.pdf","sec":"MEQ — Parasitology short questions","type":"meq","id":22},{"q":"16- Besides the anthelmintic drug, what essential nutritional component must be included in the treatment of a severe hookworm case?","ans":"Iron supplementation (oral iron/ferrous sulfate) — and a protein-rich diet, vitamin C and folates as needed.\n\nعربي: إجابة قصيرة نموذجية — راجع النقطة العلمية في السؤال.","src":"MEQs BLOOD MODULE.pdf","sec":"MEQ — Parasitology short questions","type":"meq","id":23},{"q":"17- The pulmonary symptoms (fever, cough, wheeze) during larval migration are part of which clinical syndrome?","ans":"Löeffler's syndrome (eosinophilic pneumonitis).\n\nعربي: إجابة قصيرة نموذجية — راجع النقطة العلمية في السؤال.","src":"MEQs BLOOD MODULE.pdf","sec":"MEQ — Parasitology short questions","type":"meq","id":24},{"q":"18- What two pathological events are linked to the adult hookworm moving from one spot to another in the small intestine?","ans":"(1) It leaves behind bleeding ulcers/erosions (blood loss and anaemia); (2) it causes local inflammation and allergic reaction (eosinophilia).\n\nعربي: إجابة قصيرة نموذجية — راجع النقطة العلمية في السؤال.","src":"MEQs BLOOD MODULE.pdf","sec":"MEQ — Parasitology short questions","type":"meq","id":25},{"q":"19- Which parasite is associated with causing Aplastic Anemia?","ans":"Leishmania donovani (visceral leishmaniasis/kala-azar) — it infiltrates the bone marrow and can cause pancytopenia/aplastic anaemia. (Some references also mention malaria and toxoplasmosis rarely.)\n\nعربي: إجابة قصيرة نموذجية — راجع النقطة العلمية في السؤال.","src":"MEQs BLOOD MODULE.pdf","sec":"MEQ — Parasitology short questions","type":"meq","id":26},{"q":"20- What public health measure is key to the prevention and control of both Hookworm and Trichuris infections?","ans":"Sanitation: safe disposal of human faeces (use of latrines), wearing shoes, avoiding night soil/untreated sewage on crops, washing vegetables, safe drinking water, health education and mass deworming.\n\nعربي: إجابة قصيرة نموذجية — راجع النقطة العلمية في السؤال.","src":"MEQs BLOOD MODULE.pdf","sec":"MEQ — Parasitology short questions","type":"meq","id":27},{"sec":"MEQ — Microbiology (Dr Eman)","q":"6- What is the meaning of viremia?","ans":"Viremia is the presence of virus particles in the blood. It may be primary (after initial replication at the entry site, before the virus reaches target organs) or secondary (after amplification in target organs, with higher viral load). Examples: transient (influenza, poliovirus) or persistent/high-level (HBV, HCV, HIV). Viremia is used as a diagnostic marker (viral load).\n\nعربي: راجع الفكرة العلمية بإيجاز.","src":"MEQs BLOOD MODULE.pdf","type":"meq","id":28},{"sec":"MEQ — Microbiology (Dr Eman)","q":"7- Mention in brief the life cycle of a virus.","ans":"1. Attachment (adsorption): viral surface protein binds a specific host-cell receptor. 2. Penetration/entry: endocytosis or fusion of the envelope with the membrane. 3. Uncoating: removal of the capsid and release of the viral genome. 4. Biosynthesis: transcription of mRNA, replication of the viral genome, translation of viral proteins (needs host ribosomes). 5. Assembly/maturation: new genomes and capsids combine. 6. Release: budding (enveloped viruses; host cell survives) or lysis (non-enveloped; cell dies).\n\nعربي: راجع الفكرة العلمية بإيجاز.","src":"MEQs BLOOD MODULE.pdf","type":"meq","id":29},{"sec":"MEQ — Microbiology (Dr Eman)","q":"8- Antiviral drugs act on …………………….","ans":"Antiviral drugs act at specific steps of the viral life cycle: attachment/entry (enfuvirtide, maraviroc), uncoating (amantadine, rimantadine), genome replication/polymerase (acyclovir, ganciclovir, sofosbuvir, remdesivir), reverse transcription (NRTIs: zidovudine, lamivudine; NNRTIs: efavirenz, nevirapine), integration (raltegravir, dolutegravir), protease (ritonavir, atazanavir), neuraminidase/release (oseltamivir, zanamivir), and DNA synthesis/thymidine kinase etc. Interferons act on host immunity.\n\nعربي: راجع الفكرة العلمية بإيجاز.","src":"MEQs BLOOD MODULE.pdf","type":"meq","id":30},{"sec":"Practical Biochemistry (2nd year)","q":"Which out of the following conditions is NOT associated with excessive bilirubin formation from hemolysis?","o":[{"l":"A","t":"Sickle cell anemia."},{"l":"B","t":"Thalassemias."},{"l":"C","t":"Malaria."},{"l":"D","t":"Biliary obstruction."}],"a":"D","e":"البيليروبين الزائد من تكسير الهيموجلوبين (hemolysis) يظهر في أنيميا الخلايا المنجلية والثلاسيميا والملاريا، أما انسداد القناة المرارية فيرفع البيليروبين المباشر (المقترن) وليس الناتج عن التكسير. الإجابة: Biliary obstruction.","src":"Questions Practical Biochemistry 2nd year.docx","type":"mcq","id":31},{"sec":"Practical Biochemistry (2nd year)","q":"A rise in serum direct (conjugated) bilirubin would be expected in:","o":[{"l":"A","t":"Hemolytic jaundice."},{"l":"B","t":"Physiological jaundice."},{"l":"C","t":"Decreased hepatic uptake of bilirubin."},{"l":"D","t":"Biliary obstruction"}],"a":"D","e":"انسداد القناة المرارية (cholestasis) يمنع إخراج البيليروبين المقترن الذائب فيرتجع للدم فيرتفع الـ direct bilirubin. اليرقان الانحلالي والفيزيولوجي يرفعان غير المقترن.","src":"Questions Practical Biochemistry 2nd year.docx","type":"mcq","id":32},{"sec":"Practical Biochemistry (2nd year)","q":"A newborn baby is suffering from yellowish color of the sclera and skin in the first few days of life. Blood examination showed elevated serum bilirubin level and signs of hemolytic anemia.\nWhat is the most probable diagnosis? Which type of bilirubin is expected to be elevated (conjugated or unconjugated)? How can you treat this condition?","ans":"نموذج الإجابة: Physiological jaundice (neonatal physiological hyperbilirubinemia) — or hemolytic jaundice of the newborn.\n• Most probable diagnosis: physiological jaundice of the newborn.\n• Type of bilirubin elevated: UNCONJUGATED (indirect) bilirubin.\n• Treatment: phototherapy (blue light converts bilirubin to water-soluble isomers) and frequent feeding; exchange transfusion if very high levels or risk of kernicterus; treat the cause of haemolysis if pathological.\n\nعربي: اليرقان الفسيولوجي عند حديثي الولادة: يرتفع البيليروبين غير المقترن (indirect) بسبب عدم نضج إنزيم UGT1A1 وزيادة تكسر الخلايا الحمراء؛ العلاج بالضوء (phototherapy) والرضاعة المتكررة.","src":"Questions Practical Biochemistry 2nd year.docx","type":"meq","id":33},{"sec":"Practical Biochemistry (2nd year)","q":"The protective ends of a chromosome are called:","o":[{"l":"A","t":"Telomeres."},{"l":"B","t":"Telomerase."},{"l":"C","t":"DNA polymerase."},{"l":"D","t":"RNA polymerase."}],"a":"A","e":"أطراف الكروموسوم الواقية تسمى Telomeres؛ وهي تسلسلات متكررة (TTAGGG) تحمي نهايات الكروموسوم. Telomerase هو الإنزيم الذي يطيلها.","src":"Questions Practical Biochemistry 2nd year.docx","type":"mcq","id":34},{"sec":"Practical Biochemistry (2nd year)","q":"The region of repetitive nucleotide sequence at each end of chromatid is:","o":[{"l":"A","t":"Centromere."},{"l":"B","t":"Telomere."},{"l":"C","t":"Isomer."},{"l":"D","t":"Monomer."}],"a":"B","e":"Telomere هو المنطقة المتكررة في نهاية كل كروماتيد؛ السنترومير هو منطقة ارتباط الخيوط المغزلية.","src":"Questions Practical Biochemistry 2nd year.docx","type":"mcq","id":35},{"sec":"Practical Biochemistry (2nd year)","q":"Telomeres:","o":[{"l":"A","t":"Get longer with each round of replicative cycle."},{"l":"B","t":"Get shorter with each round of replicative cycle."},{"l":"C","t":"Has no role in replicative cycle."},{"l":"D","t":"Prevent all replicative cycles."}],"a":"B","e":"القُسيمات الطرفية تقصر مع كل دورة تضاعف بسبب مشكلة نهاية التضاعف (end-replication problem)، وهذا مرتبط بالشيخوخة الخلوية.","src":"Questions Practical Biochemistry 2nd year.docx","type":"mcq","id":36},{"sec":"Practical Biochemistry (2nd year)","q":"Telomerase helps in:","o":[{"l":"A","t":"Stop cell replications."},{"l":"B","t":"Decrease cell replications."},{"l":"C","t":"Increase cell replications."},{"l":"D","t":"Has no role in cell replication."}],"a":"C","e":"إنزيم التيلوميراز يطيل التيلوميرات فيزيد قدرة الخلية على التضاعف (نشط في الخلايا الجذعية والسرطانية).","src":"Questions Practical Biochemistry 2nd year.docx","type":"mcq","id":37},{"q":"Case 1 — A 60-year-man, was admitted to hospital for investigation of anemia. On examination, he was pale, with a blood pressure of 140/80 mmHg, pulse 90 bpm and hemoglobin level of 25 g/L (normal range: 135–180 g/L). Over the first 2 days, he was transfused with 8 units of blood. On day 7 he was started on ferrous sulfate 200 mg three times a day, folic acid 5 mg daily and ascorbic acid 200 mg three times a day.\nWhat is the most probable diagnosis of this case?","ans":"The most probable diagnosis is iron deficiency anemia","src":"Pharma cases.pdf","sec":"MEQ — Pharma cases","type":"meq","id":38},{"q":"Case 1 — A 60-year-man, was admitted to hospital for investigation of anemia. On examination, he was pale, with a blood pressure of 140/80 mmHg, pulse 90 bpm and hemoglobin level of 25 g/L (normal range: 135–180 g/L). Over the first 2 days, he was transfused with 8 units of blood. On day 7 he was started on ferrous sulfate 200 mg three times a day, folic acid 5 mg daily and ascorbic acid 200 mg three times a day.\nComment on the use of vitamin C in this case.","ans":"Ascorbic acid increases the absorption of iron, so it may be an advantage in this case because he may also benefit from a short course of multivitamins.","src":"Pharma cases.pdf","sec":"MEQ — Pharma cases","type":"meq","id":39},{"q":"Case 1 — A 60-year-man, was admitted to hospital for investigation of anemia. On examination, he was pale, with a blood pressure of 140/80 mmHg, pulse 90 bpm and hemoglobin level of 25 g/L (normal range: 135–180 g/L). Over the first 2 days, he was transfused with 8 units of blood. On day 7 he was started on ferrous sulfate 200 mg three times a day, folic acid 5 mg daily and ascorbic acid 200 mg three times a day.\nHow long should the patient remain on ferrous sulphate?","ans":"He needs to continue iron therapy until he has at least replenished his iron stores. This may take up to 6 months, after which time he should be reassessed.","src":"Pharma cases.pdf","sec":"MEQ — Pharma cases","type":"meq","id":40},{"q":"Case 1 — A 60-year-man, was admitted to hospital for investigation of anemia. On examination, he was pale, with a blood pressure of 140/80 mmHg, pulse 90 bpm and hemoglobin level of 25 g/L (normal range: 135–180 g/L). Over the first 2 days, he was transfused with 8 units of blood. On day 7 he was started on ferrous sulfate 200 mg three times a day, folic acid 5 mg daily and ascorbic acid 200 mg three times a day.\nWhy ferrous sulphate is preferred?","ans":"Ferrous iron (Fe2+) is better absorbed than ferric iron (Fe3+) and is absorbed in the duodenum, about 25% of ferrous iron is absorbed. Iron from animals (heme iron) is ferrous while iron from vegetarian foods (nonheme iron) is ferric, and so a smaller percentage is available for absorption.","src":"Pharma cases.pdf","sec":"MEQ — Pharma cases","type":"meq","id":41},{"q":"Case 1 — A 60-year-man, was admitted to hospital for investigation of anemia. On examination, he was pale, with a blood pressure of 140/80 mmHg, pulse 90 bpm and hemoglobin level of 25 g/L (normal range: 135–180 g/L). Over the first 2 days, he was transfused with 8 units of blood. On day 7 he was started on ferrous sulfate 200 mg three times a day, folic acid 5 mg daily and ascorbic acid 200 mg three times a day.\nWhat would you counsel the patient to avoid such case in the future?","ans":"He should be counselled on the importance of an iron-rich diet and referred to a dietician if necessary. In practice, because his iron was dangerously low on admission, it may be quite reasonable to prescribe him iron for the rest of his life.","src":"Pharma cases.pdf","sec":"MEQ — Pharma cases","type":"meq","id":42},{"q":"Case 1 — A 60-year-man, was admitted to hospital for investigation of anemia. On examination, he was pale, with a blood pressure of 140/80 mmHg, pulse 90 bpm and hemoglobin level of 25 g/L (normal range: 135–180 g/L). Over the first 2 days, he was transfused with 8 units of blood. On day 7 he was started on ferrous sulfate 200 mg three times a day, folic acid 5 mg daily and ascorbic acid 200 mg three times a day.\nMention the most common side effects of iron therapy.","ans":"Constipation and black tongue are the most common side effects.","src":"Pharma cases.pdf","sec":"MEQ — Pharma cases","type":"meq","id":43},{"q":"Case 2 — A 46-year-old man, is referred to hospital by his primary care doctor. He was complaining of fatigue and shortness of breath. On examination his hemoglobin level was low. The patient was pale, and his urine was unusually dark also, rectal examination revealed black stools.\nWhat is the most probable diagnosis of this case?","ans":"The most probable diagnosis is hemolytic anemia.","src":"Pharma cases.pdf","sec":"MEQ — Pharma cases","type":"meq","id":44},{"q":"Case 2 — A 46-year-old man, is referred to hospital by his primary care doctor. He was complaining of fatigue and shortness of breath. On examination his hemoglobin level was low. The patient was pale, and his urine was unusually dark also, rectal examination revealed black stools.\nWhat is the initial therapy should this patient receive?","ans":"The goal of the initial therapy should be restoring hemoglobin levels to normal by blood transfusion, however the iron levels should be closely monitored to avoid iron overload.","src":"Pharma cases.pdf","sec":"MEQ — Pharma cases","type":"meq","id":45},{"q":"Case 2 — A 46-year-old man, is referred to hospital by his primary care doctor. He was complaining of fatigue and shortness of breath. On examination his hemoglobin level was low. The patient was pale, and his urine was unusually dark also, rectal examination revealed black stools.\nWould the patient benefit from other medications after admission?","ans":"His raised reticulocyte count indicates he is rapidly replacing his lost red blood cells. Erythropoiesis consumes folate and iron, so it may be worth giving him a short course of folate supplements in addition to the oral iron until stores of both are normalized.","src":"Pharma cases.pdf","sec":"MEQ — Pharma cases","type":"meq","id":46},{"q":"Case 3 — A 70-year-old retired teacher, presented with a history of increased tiredness over the last 6 weeks. She has a past history of a partial gastrectomy 4 years ago. On investigation, her serum vitamin B12 level was found to be 27 ng/L (range 150–400 ngl/L).\nWhat is the most probable diagnosis of this case?","ans":"The most probable diagnosis is megaloblastic anemia due to vitamin B12 deficiency.","src":"Pharma cases.pdf","sec":"MEQ — Pharma cases","type":"meq","id":47},{"q":"Case 3 — A 70-year-old retired teacher, presented with a history of increased tiredness over the last 6 weeks. She has a past history of a partial gastrectomy 4 years ago. On investigation, her serum vitamin B12 level was found to be 27 ng/L (range 150–400 ngl/L).\nWhat is the most probable reason for the patient’s low level of vitamin B12?","ans":"Vitamin B12 requires intrinsic factor produced by the stomach for absorption. Patients with a total gastrectomy and some with a partial gastrectomy can develop mal-absorption of vitamin B12.","src":"Pharma cases.pdf","sec":"MEQ — Pharma cases","type":"meq","id":48},{"q":"Case 3 — A 70-year-old retired teacher, presented with a history of increased tiredness over the last 6 weeks. She has a past history of a partial gastrectomy 4 years ago. On investigation, her serum vitamin B12 level was found to be 27 ng/L (range 150–400 ngl/L).\nWhat therapy would this patient require?","ans":"The patient will feel better within days of starting treatment with hydroxocobalamin or cyanocobalamin, however hydroxocobalamin is more preferred as it is long term, better retained and more protein bound.","src":"Pharma cases.pdf","sec":"MEQ — Pharma cases","type":"meq","id":49},{"q":"Case 3 — A 70-year-old retired teacher, presented with a history of increased tiredness over the last 6 weeks. She has a past history of a partial gastrectomy 4 years ago. On investigation, her serum vitamin B12 level was found to be 27 ng/L (range 150–400 ngl/L).\nComment of the use of folic acid in this case.","ans":"In megaloblastic anemia there is combined deficiency of both vitamin B12 and folic acid. It must be treated with both agents. If treated by folic acid alone, it will utilize all vitamin B12 stores to form folinic acid for maturation of RBCs. So, anemia is partially corrected but neurogenic symptoms are aggravated (subacute combined degeneration).","src":"Pharma cases.pdf","sec":"MEQ — Pharma cases","type":"meq","id":50},{"q":"Case 4 — A 27-year-old female presents with a 3-month history of progressive fatigue, easy bruising, frequent gum bleeding, and recurrent infections. She had no significant past medical history, no family history of hematological disorders or autoimmune diseases or known drug allergies. A CBC was done, Hb: 7.2 g/dL (N: 12 g/dL), WBC: 1,200/µL (N: 4,500 to 11,000/µL), platelets: 18,000/µL (N: 150000 to 400000/µL ). She is diagnosed with severe aplastic anemia.\nWhat are the pharmacological treatment options for this condition?","ans":"• Stop any medications the patient is taking as it may be the cause for aplastic anemia either directly or through toxic metabolites. • Immunosuppressive therapy: as it is may be autoimmune-mediated. • Supportive Care: blood transfusions, prophylactic antibiotics and antifungal agent. • Hematopoietic Stem Cell Transplantation (HSCT): In young patients with a matched donor, it involves replacing the damaged bone marrow with healthy stem cells from a donor.","src":"Pharma cases.pdf","sec":"MEQ — Pharma cases","type":"meq","id":51},{"q":"Case 4 — A 27-year-old female presents with a 3-month history of progressive fatigue, easy bruising, frequent gum bleeding, and recurrent infections. She had no significant past medical history, no family history of hematological disorders or autoimmune diseases or known drug allergies. A CBC was done, Hb: 7.2 g/dL (N: 12 g/dL), WBC: 1,200/µL (N: 4,500 to 11,000/µL), platelets: 18,000/µL (N: 150000 to 400000/µL ). She is diagnosed with severe aplastic anemia.\nWhat are the side effects of immunosuppressive therapy in aplastic anemia?","ans":"Increased Risk of Infections: due to suppressing the immune system, renal and hepatic toxicity, hypertension may develop with some drugs like cyclosporine, also there is a risk of developing secondary cancers, including leukemia, due to prolonged immunosuppression.","src":"Pharma cases.pdf","sec":"MEQ — Pharma cases","type":"meq","id":52},{"q":"Case 1 — A 56-year-old man presents to the emergency room with redness and swelling in his right calf. An ultrasound is positive for deep venous thrombosis. The patient is admitted to the hospital.\nWhat is the initial management for this case?","ans":"Bridging therapy with heparin or LMWH and warfarin maybe used to achieve immediate anti- coagulation due to the delayed onset of warfarin (3-7 days) as it requires depletion of clotting factors and vitamin K, so it is combined with heparin due to its immediate onset (2-4 hours).","src":"Pharma cases.pdf","sec":"MEQ — Pharma cases","type":"meq","id":53},{"q":"Case 1 — A 56-year-old man presents to the emergency room with redness and swelling in his right calf. An ultrasound is positive for deep venous thrombosis. The patient is admitted to the hospital.\nWhat is the duration of the initial management and why?","ans":"Overlapping therapy is often used for 5-7 days to be sure that warfarin has adequately depleted the clotting factors.","src":"Pharma cases.pdf","sec":"MEQ — Pharma cases","type":"meq","id":54},{"q":"Case 1 — A 56-year-old man presents to the emergency room with redness and swelling in his right calf. An ultrasound is positive for deep venous thrombosis. The patient is admitted to the hospital.\nWhat is the recommended future investigations for this case?","ans":"Heparin and warfarin levels must be monitored regularly as they have a narrow therapeutic range, aPTT is used to monitor heparin therapy while the international normalized ration (INR) or prothrombin time (PT) are the standardized measurement used to monitor warfarin therapy.","src":"Pharma cases.pdf","sec":"MEQ — Pharma cases","type":"meq","id":55},{"q":"Case 1 — A 56-year-old man presents to the emergency room with redness and swelling in his right calf. An ultrasound is positive for deep venous thrombosis. The patient is admitted to the hospital.\nWhat are the future precautions required for this case?","ans":"Both heparin and warfarin levels must be monitored regularly as they have a narrow therapeutic range, they shouldn’t be used in combination with other drugs that interfere with platelet aggregation, drugs that ↓ vitamin K synthesis like oral antibiotics, drugs that ↓ warfarin absorption like cholestyramine, microsomal enzyme inducers (e.g. cimetidine), microsomal enzyme inhibitors (e.g. rifampin) or aspirin as it displaces warfarin from plasma proteins → increases its level in blood which may lead to sever bleeding and internal hemorrhage.","src":"Pharma cases.pdf","sec":"MEQ — Pharma cases","type":"meq","id":56},{"q":"Case 2 — A 34-year-old pregnant woman undergoes an open cholecystectomy. She is admitted for postoperative observation and to start on anti- coagulant treatment to prevent formation of deep venous thrombosis, a major risk factor for pulmonary embolism.\nWhat is the recommended anti-coagulant therapy for this case?","ans":"LMWH, it is the preferred anti-coagulant for pregnant women as it doesn’t cross the placental barrier and is specific for factor X with minimal effects on platelets and other clotting factors.","src":"Pharma cases.pdf","sec":"MEQ — Pharma cases","type":"meq","id":57},{"q":"Case 2 — A 34-year-old pregnant woman undergoes an open cholecystectomy. She is admitted for postoperative observation and to start on anti- coagulant treatment to prevent formation of deep venous thrombosis, a major risk factor for pulmonary embolism.\nWould you recommend warfarin for the case and why?","ans":"No, because it is contraindicated in pregnancy since it can cross the placenta and cause hemorrhage in fetus, also warfarin is a teratogenic drug which may cause abnormal bone formation (fetal warfarin syndrome).","src":"Pharma cases.pdf","sec":"MEQ — Pharma cases","type":"meq","id":58},{"q":"Case 3 — A 55-year-old man presented with bruising of his hands, which he first noticed after shoveling snow 3 days earlier. Screening blood tests were done, both CBC and PT had normal findings while aPTT showed a longer clotting time, clotting factors tests were done, and it showed low levels of factor VIII.\nWhat is the diagnosis for this case?","ans":"This is a case of hemophilia A.","src":"Pharma cases.pdf","sec":"MEQ — Pharma cases","type":"meq","id":59},{"q":"Case 3 — A 55-year-old man presented with bruising of his hands, which he first noticed after shoveling snow 3 days earlier. Screening blood tests were done, both CBC and PT had normal findings while aPTT showed a longer clotting time, clotting factors tests were done, and it showed low levels of factor VIII.\nWhat would you recommend for the case and as a long-term treatment?","ans":"Eloctate, which is a long-acting fully-recombinant Factor VIII Fc fusion protein that temporarily replaces the missing coagulation Factor VIII needed for effective hemostasis, administrated twice a week for the prophylaxis and treatment of hemophilia A.","src":"Pharma cases.pdf","sec":"MEQ — Pharma cases","type":"meq","id":60},{"q":"A 55-year-old male was diagnosed with leukemia. Which of the following drugs used in leukemia treatment is cell-cycle specific?","o":[{"l":"A","t":"Carmustine"},{"l":"B","t":"Bleomycin"},{"l":"C","t":"Cisplatin"},{"l":"D","t":"Doxorubicin"}],"a":"B","e":"الـ Bleomycin يعمل في طور G2 من دورة الخلية (cell-cycle specific). Carmustine وCisplatin وDoxorubicin من الأدوية غير النوعية للدورة (CCNS).","src":"Pharma cases.pdf","sec":"MCQ — Pharma cases","type":"mcq","id":61},{"q":"A 55-year-old male was diagnosed with leukemia. Select the drug which acts as an alkylating agent:","o":[{"l":"A","t":"5-fluorouracil"},{"l":"B","t":"Doxorubicin"},{"l":"C","t":"Cyclophosphamide"},{"l":"D","t":"Vincristine"}],"a":"C","e":"الـ Cyclophosphamide هو عامل ألكلة (alkylating agent) يعمل على DNA في أي مرحلة من دورة الخلية (CCNS). 5-FU مضاد أيض، Doxorubicin مضاد حيوي مضاد للأورام، Vincristine مثبط للميترافيز.","src":"Pharma cases.pdf","sec":"MCQ — Pharma cases","type":"mcq","id":62},{"q":"Which of the following is the specific toxicity of cyclophosphamide?","o":[{"l":"A","t":"Hepatotoxicity"},{"l":"B","t":"Bone marrow toxicity"},{"l":"C","t":"Alopecia"},{"l":"D","t":"Hemorrhagic cystitis"}],"a":"D","e":"التأثير السام النوعي للـ cyclophosphamide هو التهاب المثانة النزفي (hemorrhagic cystitis) بسبب مركب الأكرولين؛ والوقاية بالتزام أكافي كافٍ وmESNA.","src":"Pharma cases.pdf","sec":"MCQ — Pharma cases","type":"mcq","id":63},{"q":"A 36-year-old woman is diagnosed with CML and treated with imatinib. This drug is classified as:","o":[{"l":"A","t":"Hormone antagonist"},{"l":"B","t":"Alkylating agent"},{"l":"C","t":"Microtubule damaging agent"},{"l":"D","t":"Tyrosine kinase inhibitor"}],"a":"D","e":"الإيماتينيب (imatinib) مثبط نوعي لتيروزين كيناز BCR-ABL (tyrosine kinase inhibitor) — علاج نوعي للـ CML.","src":"Pharma cases.pdf","sec":"MCQ — Pharma cases","type":"mcq","id":64},{"q":"A 67-year-old patient with cancer is treated with cisplatin. This drug is:","o":[{"l":"A","t":"Cell cycle-specific (CCS) agent"},{"l":"B","t":"Cell cycle-nonspecific (CCNS) agent"}],"a":"B","e":"الـ cisplatin من الأدوية غير النوعية للدورة الخلوية (CCNS)؛ يقتل الخلايا في أي مرحلة بما فيها G0 ويعمل بجرعة معتمدة.","src":"Pharma cases.pdf","sec":"MCQ — Pharma cases","type":"mcq","id":65},{"q":"What is the specific toxicity of cisplatin?","o":[{"l":"A","t":"Hearing loss and nephrotoxicity"},{"l":"B","t":"Alopecia"},{"l":"C","t":"Teratogenicity"},{"l":"D","t":"Hepatotoxicity"}],"a":"A","e":"التأثيرات النوعية للـ cisplatin: سمية كلوية (nephrotoxicity) وفقدان السمع (ototoxicity)؛ مع الوقاية بالإماهة ومضادات القيء.","src":"Pharma cases.pdf","sec":"MCQ — Pharma cases","type":"mcq","id":66},{"q":"Q1 — Ahmad, 30-year-old man: car accident, splenic tear, left shoulder pain","ans":"Normal anatomical location of the injured part: the anterior end of the spleen\n• The spleen lies in the left hypochondrium (left upper quadrant), under the diaphragm, protected by ribs 9–11. Its long axis lies along the 10th rib.\n• The anterior (lateral) end (extremitas anterior) is broad and directed forward, downward and to the left. It reaches the midaxillary line and rests on the left colic flexure and the phrenicocolic ligament (sustentaculum lienis), which supports its lower pole.\n• The anterior/inferior border is sharp. It separates the gastric surface (medial, related to the stomach) from the renal surface (related to the left kidney).\n• The superior border is notched near the anterior end. The splenic artery runs along it to the hilum, with the tail of the pancreas.\n• Peritoneum covers the spleen; the gastrosplenic and splenorenal (lienorenal) ligaments connect it to the stomach and left kidney.\n• Blood supply: splenic artery (from the coeliac trunk) and splenic vein.\nWhy the left shoulder pain?\n• Blood under the diaphragm irritates the diaphragm. The phrenic nerve (C3–C5) carries this pain, and the pain is felt in the left shoulder (Kehr's sign).\n• Rupture of the spleen causes intraperitoneal bleeding. Signs: pallor, tachycardia, low blood pressure, and tenderness in the left hypochondrium.","src":"Blood_MEQ_Model_Answers_13-2-2025.docx","sec":"MEQ — Blood 2025 (model answers)","type":"meq","id":67},{"q":"Q2 — A patient hospitalized after bleeding for a long time\na) What could be the case?\nb) Platelets: number, structure and function","ans":"It is a bleeding disorder. The likely causes are:\n• A platelet disorder: thrombocytopenia (e.g. immune thrombocytopenic purpura, ITP) or a platelet function defect. Bleeding is usually mucocutaneous: petechiae, purpura, epistaxis, gum bleeding. Bleeding time is prolonged.\n• A coagulation disorder: hemophilia A (factor VIII deficiency) or hemophilia B (factor IX deficiency) — deep bleeding, haemarthrosis, muscle haematoma; aPTT is prolonged. Von Willebrand disease causes both types of bleeding.\n• Other causes: liver disease, vitamin K deficiency, anticoagulant drugs (heparin, warfarin), DIC, and bone marrow disease.\nSo the case is most likely a platelet disorder such as thrombocytopenia, or hemophilia if the bleeding is deep. You need a CBC, bleeding time, PT, aPTT and a peripheral blood film to decide.\nNumber: 150,000–450,000 per mm3 (150–450 × 10^9/L) of blood. Life span is 8–10 days. They are removed by the spleen and macrophages. The normal bone marrow produces about 2/3 of the circulating mass, and the spleen holds about 1/3.\nStructure: platelets are small (2–4 µm), anucleate, discoid fragments of megakaryocyte cytoplasm. Parts:\n• Peripheral zone: glycocalyx and membrane glycoproteins (GP Ib/IX for vWF, GP IIb/IIIa for fibrinogen).\n• Sol-gel zone: microtubules, actin and myosin.\n• Organelle zone: alpha granules (fibrinogen, vWF, factor V, PDGF), dense granules (ADP, ATP, serotonin, Ca2+), lysosomes.\n• Open canalicular system and dense tubular system (Ca2+ store).\nFunction:\n• Primary hemostasis: adhesion to subendothelial collagen through vWF–GP Ib, activation, secretion of ADP and thromboxane A2, and aggregation through GP IIb/IIIa–fibrinogen.\n• Secondary hemostasis: platelet phospholipid gives a surface for coagulation factors.\n• Clot retraction (actin–myosin), release of growth factors (PDGF) for repair, and vasoconstriction (serotonin).","src":"Blood_MEQ_Model_Answers_13-2-2025.docx","sec":"MEQ — Blood 2025 (model answers)","type":"meq","id":68},{"q":"Q3 — The CBC shows leucopenia","ans":"What does leucopenia mean?\nLeucopenia is a decrease in the total white blood cell count below 4,000/mm3 (4 × 10^9/L). It may be neutropenia, lymphopenia, or a general decrease.\nNormal leucocytic count\n• Adults: 4,000–11,000/mm3 (4–11 × 10^9/L).\n• At birth: about 15,000–20,000/mm3; infants 6,000–17,000/mm3; children 5,000–13,000/mm3.\n• Differential: neutrophils 50–70%, lymphocytes 20–40%, monocytes 2–8%, eosinophils 1–4%, basophils 0.5–1%.\nPhysiological causes of change\n• Age (higher in infants), pregnancy and labour, exercise, stress and emotion, digestion (postprandial), temperature, and time of day (lower in the morning).\n• High altitude increases the count. Some healthy people (e.g. people of African origin) have a lower normal neutrophil count (about 1,000–1,400/mm3).\nPathological causes of increase (leucocytosis)\n• Infections (bacterial), inflammation and tissue necrosis (myocardial infarction, burns).\n• Malignancy, especially leukaemia; myeloproliferative disorders.\n• Stress, corticosteroids, haemolytic anaemia, smoking, and post-splenectomy.\nPathological causes of decrease (leucopenia)\n• Viral infections (HIV, measles, influenza, dengue), typhoid, brucellosis, TB, septicemia.\n• Bone marrow failure: aplastic anaemia, myelofibrosis; chemotherapy and radiotherapy; radiation.\n• Drugs: chloramphenicol, sulfonamides, antithyroid drugs, clozapine.\n• Autoimmune disease (SLE, Felty syndrome), hypersplenism, severe sepsis.\n• Nutritional deficiency (vitamin B12, folate, copper), and congenital disorders (cyclic neutropenia, Kostmann syndrome).","src":"Blood_MEQ_Model_Answers_13-2-2025.docx","sec":"MEQ — Blood 2025 (model answers)","type":"meq","id":69},{"q":"Q4 — Sally, 2-year-old girl with sickle cell disease; parents are healthy but consanguineous","ans":"Molecular basis of sickle cell disease\n• Autosomal recessive mutation in the β-globin gene (HBB) on chromosome 11p15.5.\n• A single base change (GAG → GTG) replaces glutamic acid with valine at position 6 of the β-globin chain.\n• This forms abnormal haemoglobin S (HbS, α2βS2).\n• When deoxygenated, HbS polymerises and the red cell becomes sickle-shaped and rigid. This causes chronic haemolysis and vaso-occlusion (pain crises, organ damage).\n• HbSS disease happens when a child inherits a sickle gene from both parents.\nParents and recurrence risk\n• Both parents are healthy carriers (HbAS) — sickle cell trait. Consanguinity makes it more likely that both carry the same family mutation.\n• For each future pregnancy (AS × AS): 25% (1 in 4) HbSS — affected child; 50% (2 in 4) HbAS — healthy carrier; 25% (1 in 4) HbAA — normal.\n• The risk is the same for every pregnancy and does not depend on the previous children.\n• Genetic counselling: partner testing, carrier screening, prenatal diagnosis (chorionic villus sampling or amniocentesis), and newborn screening.","src":"Blood_MEQ_Model_Answers_13-2-2025.docx","sec":"MEQ — Blood 2025 (model answers)","type":"meq","id":70},{"q":"Q5 — 20-year-old woman: drowsiness, tachycardia, severe pallor; Hb 9 g/dL, haematocrit 28%\na) Expected problem\nb) Factors that regulate red blood cell production","ans":"Anemia (moderate, normocytic normochromic). Hb 9 g/dL and haematocrit 28% are low (the normal Hct is about 3 × Hb, ~27, so the cells are normocytic).\n• Low Hb lowers oxygen delivery to tissues → drowsiness, fatigue, pallor.\n• Compensatory sympathetic activation → tachycardia.\n• In a young woman, the common cause is iron deficiency from chronic blood loss (heavy menses) or poor diet. Other causes: acute blood loss, haemolysis, chronic disease, thalassaemia trait. Check MCV, serum ferritin and iron studies to confirm.\n• Erythropoietin (EPO): made mainly by peritubular interstitial cells of the kidney (90%) and the liver (10%). It is the main regulator. Hypoxia (anaemia, high altitude, haemorrhage, lung disease) induces HIF-1α → more EPO. EPO stimulates CFU-E proliferation and differentiation. Chronic kidney disease lowers EPO.\n• Iron: needed for haem synthesis.\n• Vitamins: B12 and folate (DNA synthesis), B6 (haem synthesis), C (iron absorption), copper.\n• Proteins and amino acids for globin synthesis.\n• Hormones: androgens and thyroxine stimulate erythropoiesis; oestrogens mildly inhibit it.\n• Bone marrow microenvironment and stem cells; growth factors (IL-3, GM-CSF, SCF).\n• Negative factors: chronic inflammation (hepcidin, TNF-α), malnutrition, and bone marrow disease.","src":"Blood_MEQ_Model_Answers_13-2-2025.docx","sec":"MEQ — Blood 2025 (model answers)","type":"meq","id":71},{"q":"Q6 — Factors affecting δ-aminolevulinic acid synthase (ALAS)","ans":"Role of ALAS\nALAS is the first and rate-limiting enzyme of haem synthesis in mitochondria. It condenses glycine and succinyl-CoA to δ-aminolevulinic acid (ALA). It needs pyridoxal phosphate (vitamin B6) as a coenzyme. There are two forms: ALAS1 (all tissues; feedback controlled by heme) and ALAS2 (erythroid; controlled by iron).\nFactors affecting ALAS\n• Heme: negative feedback on ALAS1 — it represses transcription, lowers mRNA stability and blocks mitochondrial import of the enzyme. This is the main control.\n• Glucose and feeding: glucose represses ALAS1 transcription. Fasting/starvation induces ALAS1.\n• Drugs and chemicals that induce cytochrome P450 (phenobarbital, rifampicin, anticonvulsants, griseofulvin, sulfonamides, alcohol, smoking): they use up heme, so ALAS1 is derepressed. This can trigger acute porphyria.\n• Lead: inhibits ALAD and ferrochelatase, so heme falls and ALAS increases; ALA accumulates in blood and urine.\n• Erythropoietin, hypoxia and haemolysis: induce ALAS2 in erythroid cells.\n• Iron: controls ALAS2 translation through the iron-responsive element (IRE/IRP). Iron deficiency decreases ALAS2.\n• Vitamin B6 (pyridoxal phosphate): coenzyme. B6 deficiency lowers ALAS activity (sideroblastic anaemia).\n• Androgens/testosterone stimulate ALAS2 and erythropoiesis.\n• Genetic mutation of ALAS2 causes X-linked sideroblastic anaemia.","src":"Blood_MEQ_Model_Answers_13-2-2025.docx","sec":"MEQ — Blood 2025 (model answers)","type":"meq","id":72},{"q":"Q7 — Role of vitamin K in the synthesis of γ-carboxyglutamate","ans":"What happens\n• Vitamin K is a cofactor for the enzyme γ-glutamyl carboxylase in the endoplasmic reticulum of liver cells, bone and vascular smooth muscle.\n• The enzyme converts specific glutamate (Glu) residues in the Gla domain of vitamin K-dependent proteins into γ-carboxyglutamate (Gla).\n• The reduced form, vitamin K hydroquinone (KH2), is oxidised to vitamin K epoxide during the reaction. Vitamin K epoxide reductase (VKORC1) then recycles the epoxide back to the active form. Warfarin blocks VKORC1.\nWhich proteins\n• Coagulation factors II (prothrombin), VII, IX and X.\n• Anticoagulant proteins C and S, and protein Z.\n• Bone and vessel proteins: osteocalcin and matrix Gla protein.\nWhy it matters\n• Gla residues bind Ca2+ and the negatively charged platelet phospholipid membrane. This lets the clotting factors assemble into active complexes (tenase and prothrombinase) and work.\n• Without vitamin K, these proteins are still made but are inactive (PIVKA — protein induced by vitamin K absence). PT/INR is prolonged and bleeding occurs.\n• Clinical links: vitamin K deficiency bleeding in the newborn (give vitamin K at birth), obstructive jaundice and fat malabsorption (vitamin K is fat-soluble), and warfarin therapy.","src":"Blood_MEQ_Model_Answers_13-2-2025.docx","sec":"MEQ — Blood 2025 (model answers)","type":"meq","id":73},{"q":"Q8 — Ali, 48-year-old man: fatigue, pallor, fever, cough, neck and axillary swelling; WBC 400,000/mm3 with many myelocytes and few myeloblasts\na) Three risk factors\nb) Three complications","ans":"The disease\nChronic myeloid leukaemia (CML) — a myeloproliferative neoplasm with excessive granulocyte production at all stages. The WBC is very high (400,000/mm3), and the film shows many myelocytes and few myeloblasts. The Philadelphia chromosome t(9;22) BCR-ABL is the marker.\n• Ionising radiation.\n• Long-term benzene or chemical exposure.\n• Genetic factors: the Philadelphia chromosome t(9;22) and BCR-ABL; genetic susceptibility; older age and male sex.\n• Smoking, previous cytotoxic chemotherapy, and some oncogenic exposures (weaker links).\n• Blast crisis (acute transformation) — the main cause of death.\n• Leucostasis (hyperviscosity) with priapism, stroke, or respiratory symptoms; very high white count.\n• Recurrent infections and sepsis (fever); anaemia and bleeding (thrombocytopenia).\n• Splenomegaly, splenic infarction; gout and hyperuricaemia; tumour lysis syndrome.\n• Also: weight loss, night sweats, and lymphoid swelling (as in this patient).","src":"Blood_MEQ_Model_Answers_13-2-2025.docx","sec":"MEQ — Blood 2025 (model answers)","type":"meq","id":74},{"q":"Q9 — 40-year-old man: recurrent infections, weakness, night cough; high ESR, leucopenia; chest TB confirmed","ans":"Opinion on the underlying predisposing disease\nThe underlying disease is HIV/AIDS (immunodeficiency). HIV destroys CD4+ T lymphocytes, so cell-mediated immunity falls and opportunistic infections appear.\n• Clues: recurrent infections, severe weight loss/weakness, night cough, confirmed pulmonary TB, leucopenia and very high ESR.\n• TB is a common opportunistic infection in HIV. It can also be reactivation TB.\n• Other possible causes of immunosuppression to exclude: diabetes mellitus, malnutrition, immunosuppressive drugs, haematological cancer, and other primary immunodeficiencies.\n• Next steps: HIV antibody/antigen test and CD4 count, viral load; start antiretroviral therapy with TB treatment; screen for other opportunistic infections.","src":"Blood_MEQ_Model_Answers_13-2-2025.docx","sec":"MEQ — Blood 2025 (model answers)","type":"meq","id":75},{"q":"Q10 — 42-year-old farmer: intermittent abdominal pain, loose stools with blood; grows vegetables\na) Parasitic infection\nb) How to confirm, and the diagnostic stage\nc) How he caught the infection\nd) Explanation of the symptoms\ne) Expected CBC findings","ans":"Intestinal amoebiasis — Entamoeba histolytica (amoebic colitis/dysentery). The farmer ingests cysts from food or water contaminated with human faeces.\n• Stool microscopy for trophozoites (active, with ingested RBCs) and cysts (quadrinucleate).\n• Stool antigen (Gal/GalNAc lectin) ELISA, or PCR.\n• Sigmoidoscopy: flask-shaped ulcers; serology (anti-amoeba antibodies); ultrasound for liver abscess.\n• Diagnostic stage: trophozoites in acute bloody diarrhoea; mature quadrinucleate cysts in formed stool (the infective stage).\nFaecal–oral route: he swallowed mature cysts from soil, water or food contaminated with human stool — e.g. vegetables grown with human excreta as fertiliser, unwashed raw vegetables, contaminated drinking water, flies, or dirty hands. Cysts resist gastric acid.\n• Cysts release trophozoites in the ileum/colon; they invade the mucosa and make flask-shaped ulcers → blood and mucus in stool.\n• Colonic inflammation and ulcers → abdominal pain (lower abdomen, caecum/colon) and intermittent loose stools.\n• If the trophozoites enter the portal blood → amoebic liver abscess (fever, right upper quadrant pain).\n• Mild normocytic normochromic anaemia from chronic blood loss and inflammation.\n• Eosinophilia (tissue invasion) and a neutrophilic leucocytosis during active colitis.\n• In severe dehydration: high haematocrit and high blood urea.","src":"Blood_MEQ_Model_Answers_13-2-2025.docx","sec":"MEQ — Blood 2025 (model answers)","type":"meq","id":76},{"q":"Q11 — 35-year-old man: fever, chills, severe headache for 5 days; irregular fever spikes; 2 weeks after a trip to rural Nigeria\na) Provisional diagnosis\nb) How to confirm, and the parasitic stages\nc) Explanation of the symptoms\nd) Three serious complications if untreated","ans":"Malaria (likely Plasmodium falciparum) — incubation about 7–14 days; the irregular fever spikes fit P. falciparum. Nigeria is an endemic area.\n• Thick and thin blood films stained with Giemsa. Thick film finds the parasites; thin film identifies the species and stage.\n• Rapid diagnostic test for parasite antigen; PCR for species; full blood count (anaemia, thrombocytopenia).\n• Stages that may be seen: ring-stage trophozoites (early trophozoites), mature trophozoites, schizonts and gametocytes. In P. falciparum, usually only rings and banana-shaped gametocytes appear in peripheral blood; schizonts stay in the deep capillaries.\n• Merozoites invade red cells and multiply. When the cells rupture, they release parasites, haemozoin and cytokines (TNF, IL-1) → fever spike with chills, then sweating when the temperature falls.\n• Severe headache: fever, cytokines, anaemia and cerebral involvement.\n• P. falciparum-infected red cells stick to capillaries (sequestration) → more severe disease and organ damage.\n• Cerebral malaria (coma, seizures, death).\n• Severe anaemia (from haemolysis).\n• Acute renal failure / blackwater fever; pulmonary oedema (ARDS); hypoglycaemia; shock; DIC and bleeding; multi-organ failure.","src":"Blood_MEQ_Model_Answers_13-2-2025.docx","sec":"MEQ — Blood 2025 (model answers)","type":"meq","id":77},{"q":"Q12 — 28-year-old woman on oral ferrous sulfate for iron deficiency anaemia from heavy menses","ans":"Acute iron toxicity\n• Cause: accidental overdose, usually in children; also too much parenteral iron.\n• Mechanism: iron is corrosive to the GI mucosa. Free iron causes oxidative damage (free radicals, lipid peroxidation) to mitochondria and cells.\n• Stages: (1) within 6 h — vomiting, abdominal pain, bloody diarrhoea, GI bleeding; (2) latent phase (6–12 h) — apparent improvement; (3) 12–48 h — metabolic acidosis, shock, hepatic necrosis, coagulopathy, coma, death; (4) late (2–6 weeks) — pyloric stenosis and bowel obstruction.\n• Treatment: gastric lavage (if early), activated charcoal is not effective, deferoxamine chelation, IV fluids, correction of acidosis, supportive care. Monitor serum iron and anion gap.\nChronic iron toxicity (iron overload)\n• Primary (hereditary haemochromatosis): HFE gene mutation (C282Y, H63D) → increased iron absorption.\n• Secondary: repeated blood transfusions (thalassaemia, sickle cell, aplastic anaemia), chronic liver disease, excessive iron intake.\n• Mechanism: excess iron is stored as haemosiderin. Free iron generates free radicals (Fenton reaction) → tissue damage and fibrosis.\n• Effects: liver — hepatomegaly, cirrhosis, hepatocellular carcinoma; pancreas — diabetes (bronze diabetes); skin — bronze pigmentation; heart — cardiomyopathy, arrhythmias, heart failure; joints — arthritis; endocrine — hypogonadism, hypothyroidism; increased infection risk.\n• Diagnosis: high serum ferritin, high transferrin saturation, liver biopsy or MRI T2*.\n• Treatment: phlebotomy; iron chelation (deferoxamine, deferasirox, deferiprone); avoid vitamin C and extra iron.\n• Note for this patient: oral ferrous sulfate is safe at the prescribed dose. Advise her to keep the tablets away from children, and to take them with food if she gets gastric upset.","src":"Blood_MEQ_Model_Answers_13-2-2025.docx","sec":"MEQ — Blood 2025 (model answers)","type":"meq","id":78},{"q":"Q13 — 42-year-old man with AML: cell cycle-specific and cell cycle-nonspecific drugs","ans":"Cell cycle-specific (CCS) drugs\nThese drugs act on cells in a particular phase of the cell cycle. They kill dividing cells; resting (G0) cells are not killed. Their action depends on schedule (they need prolonged or repeated exposure).\n• G1 phase: asparaginase; corticosteroids (prednisone) in lymphoid malignancies.\n• S phase (antimetabolites): methotrexate, 6-mercaptopurine, 5-fluorouracil, cytarabine, hydroxyurea, 6-thioguanine.\n• G2 phase: bleomycin, etoposide (late S/G2), topotecan/irinotecan (topoisomerase I inhibitors, S phase).\n• M phase (mitotic spindle poisons): vinca alkaloids (vincristine, vinblastine) and taxanes (paclitaxel, docetaxel).\n• They are most useful in leukemias and lymphomas, which have a high growth fraction.\nCell cycle-nonspecific (CCNS) drugs\nThese drugs act on cells in any phase of the cell cycle, including resting G0 cells. Their cell kill follows first-order kinetics (log-kill): a fixed fraction of cells is killed with each dose. They are dose-dependent, not schedule-dependent.\n• Alkylating agents: cyclophosphamide, chlorambucil, melphalan, busulfan.\n• Nitrosoureas: carmustine, lomustine.\n• Platinum drugs: cisplatin, carboplatin, oxaliplatin.\n• Antitumour antibiotics: doxorubicin and daunorubicin (also topoisomerase II), dactinomycin, mitomycin C.\n• Others: procarbazine, dacarbazine.\n• They are useful in solid tumours and low-growth-fraction tumours; they are also active against resting cells.\nKey differences and clinical links\n• CCS: phase-specific, schedule-dependent, more toxic to rapidly dividing normal tissue (bone marrow, gut, hair), mainly for leukaemias/lymphomas.\n• CCNS: phase-nonspecific, dose-dependent, log-kill, effective against slowly growing or resting cells, also used in combination regimens.\n• In AML induction, cytarabine (CCS, S phase) is combined with daunorubicin (CCNS, anthracycline).\n• Common side effects of both: bone marrow suppression, infection, bleeding, mucositis, hair loss, nausea; tumour lysis syndrome; drug-specific toxicities (cardiotoxicity of anthracyclines, nephrotoxicity of platinum, neurotoxicity of vincristine).","src":"Blood_MEQ_Model_Answers_13-2-2025.docx","sec":"MEQ — Blood 2025 (model answers)","type":"meq","id":79}]}]};
+const $ = (id) => document.getElementById(id);
+const els = { home: $('home'), setup: $('setup'), quiz: $('quiz'), result: $('result'), review: $('review') };
+let state = null;
+
+function isMeq(q){ return q && q.type === 'meq'; }
+function isCorrect(q, a){ if (!a) return false; return isMeq(q) ? !!a.correct : a.picked === q.a; }
+function show(section){
+  ['home','setup','quiz','result','review'].forEach(id => els[id].classList.toggle('hidden', id !== section));
+  window.scrollTo({top:0});
+}
+function esc(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function getModules(){ return QUIZ_DATA.modules; }
+function getModule(id){ return getModules().find(m => m.id === id); }
+function storeKey(k){ return 'medquiz_v2_' + k; }
+function loadJSON(k, def){ try{ return JSON.parse(localStorage.getItem(storeKey(k))) ?? def; }catch(e){ return def; } }
+function saveJSON(k, v){ try{ localStorage.setItem(storeKey(k), JSON.stringify(v)); }catch(e){} }
+function moduleCounts(m){
+  let mcq = 0, meq = 0, ospe = 0;
+  m.questions.forEach(q => { if (isMeq(q)) meq++; else if (q.ospe) ospe++; else mcq++; });
+  return {mcq, meq, ospe, total: m.questions.length};
+}
+function countText(m){
+  const c = moduleCounts(m);
+  const parts = [];
+  if (c.mcq) parts.push(c.mcq + ' MCQ');
+  if (c.meq) parts.push(c.meq + ' مقالي');
+  if (c.ospe) parts.push(c.ospe + ' OSPE');
+  return c.total + ' سؤال (' + (parts.length ? parts.join(' + ') : '0') + ')';
+}
+
+/* ---------- IMPORTANCE (high-yield rules from exam focus analysis) ---------- */
+const IMP_RULES = {
+  blood: [
+    [3, /hemophil|von willebrand|coagulat|clotting|factor\s+(viii|ix|xi)|thromboplastin|\bptt?\b|\binr\b|fibrin|warfarin|heparin/i],
+    [3, /thalass|sickle|g6pd|glucose.?6|hemolytic|haemolytic|spherocyt|hba|hbf|hbs|mutation|deletion|frameshift|missense|nonsense|splice/i],
+    [3, /malaria|plasmodium|falciparum|vivax|anopheles|sporozoit|merozoit|hookworm|ancylostom|trichuris|ascaris|strongyloid|echinococc|schistosom|leishman|wuchereria|bancrofti|filaria|worm/i],
+    [3, /tonsil|palatine|lymph node|lymphatic|thoracic duct|spleen|thymus|drain/i],
+    [3, /iron defic|ferritin|transferrin|microcytic|hypochromic|heme synthesis|porphyr/i],
+    [2, /anemia|anaemia|hemoglobin|haemoglobin|blood group|transfusion|\brh\b|infect|immun|antibod|antigen|vaccin|fever|hiv|hepatitis|drug|treatment|therapy|dose/i]
+  ],
+  resp: [
+    [3, /pneumonia|pneumococc|streptococc|staphylococc|klebsiella|mycoplasma|legionella|haemophil|influenza|covid|viral/i],
+    [3, /\btb\b|tubercul|mycobacter|rifamp|isoniazid|anti-tb|mantoux|\bppd\b|sputum|ziehl|caseous|granuloma|\bbcg\b/i],
+    [3, /emphysema|copd|asthma|bronchitis|chronic obstruct|smok|elastase|alpha.?1|bronchiectasis/i],
+    [3, /larynx|vocal cord|trachea|bronchi\b|bronchial|bronchus|pleura|mediastin|diaphragm|thoracic wall|intercostal|nasal cavity|pharynx|paranasal|frontal sinus|maxillary sinus|hilum|fissure|(upper|lower|middle) lobe|\bribs?\b|sternum|\bnose\b/i],
+    [2, /histolog|epitheli|ciliated|goblet|type i\b|type ii\b|pneumocyte|surfactant|macrophage|oxygen|\bco2\b|spirom|\bfev|compliance|ventilat|diffusion|tumor|tumour|cancer|carcinoma|necrosis|apoptosis|biopsy|inflammat|fibrosis|drug|inhaler|salbutamol|steroid|theophylline|montelukast|antibiotic|mutation|gene|enzyme|deficiency|embryo|branchial|pouch|cleft|fetal|neonat/i]
+  ],
+  cardiac: [[3, /./]]
+};
+const _impCache = {};
+function importance(modId, q){
+  const k = modId + ':' + q.id;
+  if (_impCache[k] != null) return _impCache[k];
+  const text = (q.q || '') + ' ' + (q.sec || '') + ' ' + (q.src || '');
+  let best = 1;
+  (IMP_RULES[modId] || []).forEach(r => { if (r[1].test(text) && r[0] > best) best = r[0]; });
+  if (isMeq(q) && best < 3) best++;
+  _impCache[k] = best;
+  return best;
+}
+
+/* ---------- SPACED REPETITION ---------- */
+function qKey(modId, q){ return modId + ':' + q.id; }
+function srsAll(){ return loadJSON('srs', {}); }
+function srsGrade(modId, q, good){
+  const all = srsAll();
+  const k = qKey(modId, q);
+  const now = Date.now();
+  const c = all[k] || {e: 2.5, i: 0, r: 0, l: 0};
+  if (!good){
+    c.l++; c.r = 0;
+    c.e = Math.max(1.3, Math.round((c.e - 0.2) * 100) / 100);
+    c.i = 0;
+    c.d = now + 10 * 60 * 1000;
+  } else {
+    c.r++;
+    c.e = Math.min(3, Math.round((c.e + 0.05) * 100) / 100);
+    c.i = c.i === 0 ? 1 : c.i === 1 ? 3 : Math.round(c.i * c.e);
+    c.d = now + c.i * 86400000;
+  }
+  c.last = now;
+  all[k] = c;
+  saveJSON('srs', all);
+  return c;
+}
+function nextReviewText(c){
+  if (c.i === 0) return '⏰ التكرار المتباعد: هنراجعها تاني بعد 10 دقايق';
+  if (c.i === 1) return '⏰ التكرار المتباعد: هنراجعها تاني بكرة';
+  return '⏰ التكرار المتباعد: هنراجعها تاني بعد ' + c.i + (c.i >= 11 ? ' يوم' : ' أيام');
+}
+function srsStats(modId){
+  const all = srsAll();
+  const now = Date.now();
+  let due = 0, learned = 0, mastered = 0, fresh = 0;
+  getModule(modId).questions.forEach(q => {
+    const c = all[qKey(modId, q)];
+    if (!c){ fresh++; return; }
+    learned++;
+    if (c.d <= now) due++;
+    if (c.i >= 7) mastered++;
+  });
+  return {due, learned, mastered, fresh, total: getModule(modId).questions.length};
+}
+function modIdOf(q){
+  for (const m of getModules()){ if (m.questions.indexOf(q) !== -1) return m.id; }
+  return null;
+}
+
+function renderHome(){
+  let total = 0;
+  const grid = $('moduleGrid');
+  grid.innerHTML = '';
+  getModules().forEach(m => {
+    total += m.questions.length;
+    const best = loadJSON('best_' + m.id, null);
+    const card = document.createElement('div');
+    card.className = 'card mod-card';
+    card.innerHTML = `
+      <div class="mod-head"><span class="mod-icon">${m.icon}</span><div class="mod-name">${esc(m.name)}</div></div>
+      <div class="mod-meta">${esc(countText(m))}${best ? ' • أفضل نتيجة: ' + best.pct + '%' : ''}</div>
+      <div class="row" style="margin-top:6px">
+        <button class="btn primary" data-act="start">ابدأ الاختبار</button>
+        <button class="btn soft" data-act="review">مراجعة</button>
+        <a class="btn soft dl" data-act="dl" href="download/${m.id}.html" download="${m.id}-quiz.html" title="تحميل الموديول كملف يشتغل من غير إنترنت">⬇ تحميل</a>
+      </div>`;
+    card.addEventListener('click', (e) => {
+      const act = e.target && e.target.dataset ? e.target.dataset.act : null;
+      if (act === 'review') openReview(m.id);
+      else if (act === 'start') openSetup(m.id);
+    });
+    grid.appendChild(card);
+  });
+  const mcq = getModules().reduce((n, m) => n + moduleCounts(m).mcq, 0);
+  const meq = getModules().reduce((n, m) => n + moduleCounts(m).meq, 0);
+  const ospe = getModules().reduce((n, m) => n + moduleCounts(m).ospe, 0);
+  $('totalBadge').textContent = total + ' سؤال (' + mcq + ' MCQ + ' + meq + ' مقالي' + (ospe ? ' + ' + ospe + ' OSPE' : '') + ')';
+  renderSrPanel();
+}
+
+function renderSrPanel(){
+  let totalDue = 0, totalMastered = 0, total = 0, totalFresh = 0;
+  const rows = $('srMods');
+  rows.innerHTML = '';
+  getModules().forEach(m => {
+    const st = srsStats(m.id);
+    totalDue += st.due; totalMastered += st.mastered; total += st.total; totalFresh += st.fresh;
+    const row = document.createElement('div');
+    row.className = 'sr-row';
+    row.innerHTML = '<div><b>' + m.icon + ' ' + esc(m.name) + '</b><div class="mod-meta">مستحق اليوم: ' + st.due
+      + ' • متقن: ' + st.mastered + ' من ' + st.total + ' • لسه جديد: ' + st.fresh + '</div></div>';
+    const b = document.createElement('button');
+    b.className = 'btn soft';
+    b.textContent = '🎯 ابدأ مراجعة اليوم';
+    b.disabled = (st.due + st.fresh) === 0;
+    b.addEventListener('click', () => startDaily(m.id));
+    row.appendChild(b);
+    rows.appendChild(row);
+  });
+  $('srSummary').textContent = 'مستحق اليوم: ' + totalDue + ' سؤال • متقن: ' + totalMastered + ' من ' + total + ' • لسه ما ذاكرتهوش: '
+    + totalFresh + ' — تجاوب صح: السؤال يرجع لك بعد وقت أطول. تغلط: يرجع لك بسرعة.';
+  $('srStartAll').disabled = (totalDue + totalFresh) === 0;
+}
+
+function startDaily(modId){
+  const limit = 15;
+  const all = srsAll();
+  const now = Date.now();
+  const mods = modId ? [getModule(modId)] : getModules();
+  const due = [];
+  mods.forEach(m => m.questions.forEach(q => {
+    const c = all[qKey(m.id, q)];
+    if (c && c.d <= now) due.push({q, modId: m.id, due: c.d});
+  }));
+  due.sort((a, b) => a.due - b.due);
+  const items = due.slice(0, limit);
+  if (items.length < limit){
+    const need = limit - items.length;
+    if (modId){
+      const pool = shuffle(getModule(modId).questions.filter(q => !all[qKey(modId, q)]));
+      pool.sort((a, b) => importance(modId, b) - importance(modId, a));
+      pool.slice(0, need).forEach(q => items.push({q, modId}));
+    } else {
+      const queues = getModules().map(m => {
+        const arr = shuffle(m.questions.filter(q => !all[qKey(m.id, q)]));
+        arr.sort((a, b) => importance(m.id, b) - importance(m.id, a));
+        return arr.slice(0, 10).map(q => ({q, modId: m.id}));
+      });
+      let guard = 0;
+      while (items.length < limit && guard < 50){
+        let added = false;
+        queues.forEach(qd => { if (qd.length && items.length < limit){ items.push(qd.shift()); added = true; } });
+        if (!added) break;
+        guard++;
+      }
+    }
+  }
+  if (!items.length) return;
+  launchSession(items, { modId: modId || items[0].modId, modName: modId ? getModule(modId).name : 'مراجعة اليوم', recall: true, mode: 'daily' });
+}
+$('srStartAll').addEventListener('click', () => startDaily(null));
+
+/* ---------- SETUP ---------- */
+let setupMod = null;
+function openSetup(modId){
+  setupMod = getModule(modId);
+  $('setupTitle').textContent = setupMod.icon + ' ' + setupMod.name;
+  $('setupMeta').textContent = countText(setupMod);
+  const counts = {};
+  setupMod.questions.forEach(q => counts[q.sec] = (counts[q.sec] || 0) + 1);
+  const secs = Object.keys(counts).sort((a,b) => counts[b] - counts[a]);
+  const chips = $('sectionChips');
+  chips.innerHTML = '';
+  secs.forEach(s => {
+    const b = document.createElement('button');
+    b.className = 'chip on';
+    b.dataset.sec = s;
+    b.textContent = s + ' (' + counts[s] + ')';
+    b.addEventListener('click', () => { b.classList.toggle('on'); updatePickInfo(); });
+    chips.appendChild(b);
+  });
+  const seg = $('countSeg');
+  seg.innerHTML = '';
+  const opts = [10, 20, 50, 'all'];
+  const def = setupMod.questions.length > 20 ? 20 : 'all';
+  opts.forEach(o => {
+    const b = document.createElement('button');
+    b.className = 'chip' + (String(o) === String(def) ? ' on' : '');
+    b.dataset.count = o;
+    b.textContent = o === 'all' ? 'الكل' : o + ' سؤال';
+    b.addEventListener('click', () => { seg.querySelectorAll('.chip').forEach(x => x.classList.remove('on')); b.classList.add('on'); updatePickInfo(); });
+    seg.appendChild(b);
+  });
+  $('shuffleChk').checked = true;
+  $('onlyMcqChk').checked = false;
+  const fseg = $('focusSeg');
+  fseg.innerHTML = '';
+  [['all', 'كل الأسئلة'], ['first', '⭐ الأهم أولاً'], ['only', '⭐ الأهم فقط']].forEach(pair => {
+    const b = document.createElement('button');
+    b.className = 'chip' + (pair[0] === 'first' ? ' on' : '');
+    b.dataset.focus = pair[0];
+    b.textContent = pair[1];
+    b.addEventListener('click', () => {
+      fseg.querySelectorAll('.chip').forEach(x => x.classList.remove('on'));
+      b.classList.add('on');
+      updatePickInfo();
+    });
+    fseg.appendChild(b);
+  });
+  $('recallChk').checked = true;
+  updatePickInfo();
+  show('setup');
+}
+$('onlyMcqChk').addEventListener('change', updatePickInfo);
+$('recallChk').addEventListener('change', updatePickInfo);
+function currentFocus(){
+  const b = document.querySelector('#focusSeg .chip.on');
+  return b ? b.dataset.focus : 'first';
+}
+function focusedPool(){
+  let pool = pickedQuestions();
+  if (currentFocus() === 'only'){
+    const imp = pool.filter(q => importance(setupMod.id, q) >= 3);
+    if (imp.length) pool = imp;
+  }
+  return pool;
+}
+function selectedSecs(){
+  return Array.from(document.querySelectorAll('#sectionChips .chip.on')).map(b => b.dataset.sec);
+}
+function pickedQuestions(){
+  const secs = selectedSecs();
+  let pool = setupMod.questions.filter(q => secs.includes(q.sec));
+  if ($('onlyMcqChk').checked) pool = pool.filter(q => !isMeq(q));
+  return pool;
+}
+function currentCountChoice(){
+  const b = document.querySelector('#countSeg .chip.on');
+  return b ? b.dataset.count : 'all';
+}
+function updatePickInfo(){
+  const pool = focusedPool();
+  const choice = currentCountChoice();
+  const n = choice === 'all' ? pool.length : Math.min(parseInt(choice, 10), pool.length);
+  $('startBtn').disabled = pool.length === 0;
+  $('reviewBtn').disabled = pool.length === 0;
+  const meq = pool.filter(isMeq).length;
+  const ospeN = pool.filter(q => q.ospe && !isMeq(q)).length;
+  const parts = [];
+  if (meq) parts.push(meq + ' مقالي');
+  if (ospeN) parts.push(ospeN + ' OSPE بالصور');
+  const impN = setupMod ? pool.filter(q => importance(setupMod.id, q) >= 3).length : 0;
+  $('pickInfo').textContent = pool.length === 0 ? 'اختر قسماً واحداً على الأقل.'
+    : 'متاح ' + pool.length + ' سؤال' + (parts.length ? ' (منهم ' + parts.join(' + ') + ')' : '') + ' — منهم ⭐ ' + impN + ' سؤال مهم — سيظهر في الاختبار ' + n + ' سؤال.';
+}
+function shuffle(a){ const x = a.slice(); for(let i=x.length-1;i>0;i--){ const j = Math.floor(Math.random()*(i+1)); [x[i],x[j]]=[x[j],x[i]]; } return x; }
+
+function launchSession(items, opts){
+  state = {
+    modId: opts.modId || items[0].modId,
+    modName: opts.modName || '',
+    questions: items.map(x => x.q),
+    qMods: items.map(x => x.modId),
+    idx: 0,
+    answers: new Array(items.length).fill(null),
+    locked: false,
+    recall: !!opts.recall,
+    recallOpen: false,
+    recallText: '',
+    mode: opts.mode || 'quiz'
+  };
+  show('quiz');
+  renderQuestion();
+}
+function curModId(i){ return state.qMods ? state.qMods[i == null ? state.idx : i] : state.modId; }
+function startQuiz(){
+  const focus = currentFocus();
+  const pool = focusedPool();
+  if (!pool.length) return;
+  const choice = currentCountChoice();
+  const limit = (choice === 'all' || parseInt(choice, 10) >= pool.length) ? pool.length : parseInt(choice, 10);
+  const shuffleOn = $('shuffleChk').checked;
+  let qs = shuffleOn ? shuffle(pool) : pool.slice();
+  if (focus !== 'all'){
+    qs.sort((a, b) => importance(setupMod.id, b) - importance(setupMod.id, a));
+  }
+  qs = qs.slice(0, limit);
+  launchSession(qs.map(q => ({q, modId: setupMod.id})), { modId: setupMod.id, modName: setupMod.name, recall: $('recallChk').checked, mode: 'quiz' });
+}
+$('setupBack').addEventListener('click', () => { show('home'); renderHome(); });
+$('allSecsBtn').addEventListener('click', () => { document.querySelectorAll('#sectionChips .chip').forEach(b => b.classList.add('on')); updatePickInfo(); });
+$('noSecsBtn').addEventListener('click', () => { document.querySelectorAll('#sectionChips .chip').forEach(b => b.classList.remove('on')); updatePickInfo(); });
+$('startBtn').addEventListener('click', startQuiz);
+
+/* ---------- QUIZ ---------- */
+function scoreNow(){
+  return state.answers.reduce((n, a, i) => n + (isCorrect(state.questions[i], a) ? 1 : 0), 0);
+}
+function renderQuestion(){
+  const q = state.questions[state.idx];
+  const mid = curModId();
+  const imp = importance(mid, q);
+  state.locked = false;
+  state.recallOpen = false;
+  state.recallText = '';
+  $('qCounter').textContent = 'سؤال ' + (state.idx + 1) + ' من ' + state.questions.length;
+  $('qProgress').value = Math.round((state.idx / state.questions.length) * 100);
+  $('scoreBadge').textContent = '✔ ' + scoreNow() + ' صحيح';
+  $('qTags').innerHTML = '<span class="tag' + ((isMeq(q) || q.ospe) ? ' meq' : '') + '">' + (isMeq(q) ? 'سؤال مقالي MEQ' : (q.ospe ? 'محطة OSPE بالصورة' : 'اختيار من متعدد')) + '</span>'
+    + (imp >= 3 ? ' <span class="tag imp">⭐ سؤال مهم</span>' : '')
+    + ' <span class="tag">' + esc(q.sec) + (q.src ? ' • ' + esc(q.src) : '') + '</span>';
+  $('qText').textContent = q.q;
+  const qi = $('qImg');
+  if (qi){ if (q.img){ qi.src = q.img; qi.classList.remove('hidden'); } else { qi.classList.add('hidden'); qi.removeAttribute('src'); } }
+  const box = $('qOpts');
+  box.innerHTML = '';
+  const fb = $('qFb');
+  fb.className = 'fb hidden';
+  fb.innerHTML = '';
+  $('nextBtn').classList.add('hidden');
+  $('nextBtn').textContent = state.idx === state.questions.length - 1 ? 'عرض النتيجة 🏁' : 'السؤال التالي ⬅';
+
+  if (isMeq(q)){
+    box.className = 'meq-reveal';
+    const rb = document.createElement('button');
+    rb.className = 'reveal-btn';
+    rb.textContent = '🔎 اعرض نموذج الإجابة';
+    const ansBox = document.createElement('div');
+    ansBox.className = 'hidden';
+    ansBox.innerHTML = '<div class="model-answer"><div class="model-title">نموذج الإجابة</div>' + esc(q.ans) + '</div>'
+      + '<div class="selfgrade"><div class="hint">قيّم إجابتك بنفسك بعد ما تقارنها بالنموذج:</div>'
+      + '<button class="btn good" data-g="1">✅ عرفت أجاوب</button><button class="btn bad" data-g="0">❌ محتاج مراجعة</button></div>';
+    rb.addEventListener('click', () => { rb.classList.add('hidden'); ansBox.classList.remove('hidden'); });
+    ansBox.querySelectorAll('[data-g]').forEach(btn => btn.addEventListener('click', () => selfGrade(btn.dataset.g === '1', ansBox)));
+    box.appendChild(rb);
+    box.appendChild(ansBox);
+    return;
+  }
+
+  box.className = 'opts';
+  if (state.recall){
+    const rb = document.createElement('div');
+    rb.className = 'recall-box';
+    rb.innerHTML = '<div class="recall-hint">🧠 استرجاع نشط: فكّر في الإجابة أو اكتبها هنا قبل ما تشوف الاختيارات.</div>'
+      + '<textarea class="recall-area" id="recallInput" rows="2" placeholder="إجابتك (اختياري)..."></textarea>'
+      + '<button class="btn soft" id="recallShowBtn">اعرض الاختيارات ⬇</button>';
+    box.appendChild(rb);
+    rb.querySelector('#recallShowBtn').addEventListener('click', () => {
+      state.recallText = rb.querySelector('#recallInput').value || '';
+      state.recallOpen = true;
+      box.innerHTML = '';
+      renderOptions(q, box);
+    });
+    return;
+  }
+  state.recallOpen = true;
+  renderOptions(q, box);
+}
+function renderOptions(q, box){
+  box.className = 'opts';
+  q.o.forEach((o) => {
+    const b = document.createElement('button');
+    b.className = 'opt';
+    b.dataset.letter = o.l;
+    b.innerHTML = '<span class="let">' + esc(o.l) + '</span><span class="txt">' + esc(o.t) + '</span>';
+    b.addEventListener('click', () => pickOption(o.l));
+    box.appendChild(b);
+  });
+}
+function selfGrade(good, ansBox){
+  if (state.locked) return;
+  state.locked = true;
+  const q = state.questions[state.idx];
+  state.answers[state.idx] = { picked: 'self', correct: good };
+  const c = srsGrade(curModId(), q, good);
+  ansBox.querySelectorAll('[data-g]').forEach(b => b.disabled = true);
+  const fb = $('qFb');
+  fb.className = 'fb ' + (good ? 'ok' : 'bad');
+  fb.innerHTML = (good ? '<b>✅ تمام! قارن إجابتك بالنموذج وكمّل.</b>' : '<b>📖 راجع نموذج الإجابة كويس، وارجع له في المراجعة.</b>')
+    + '<div class="srs-next">' + nextReviewText(c) + '</div>';
+  $('scoreBadge').textContent = '✔ ' + scoreNow() + ' صحيح';
+  $('nextBtn').classList.remove('hidden');
+  $('nextBtn').focus({preventScroll:true});
+}
+function pickOption(letter){
+  if (state.locked || isMeq(state.questions[state.idx])) return;
+  if (state.recall && !state.recallOpen) return;
+  state.locked = true;
+  const q = state.questions[state.idx];
+  const correct = letter === q.a;
+  state.answers[state.idx] = { picked: letter, correct, recallText: state.recallText || '' };
+  const c = srsGrade(curModId(), q, correct);
+  const buttons = document.querySelectorAll('#qOpts .opt');
+  buttons.forEach(b => {
+    b.classList.add('locked');
+    if (b.dataset.letter === q.a) b.classList.add('correct');
+    if (b.dataset.letter === letter && !correct) b.classList.add('wrong');
+  });
+  const correctOpt = q.o.find(o => o.l === q.a);
+  const fb = $('qFb');
+  fb.className = 'fb ' + (correct ? 'ok' : 'bad');
+  let html = correct ? '<b>✅ إجابة صحيحة</b>' : '<b>❌ إجابة خاطئة</b> — الإجابة الصحيحة: <b>' + esc(q.a) + ') ' + esc(correctOpt ? correctOpt.t : '') + '</b>';
+  if (q.e) html += '<div class="expl"><b>الشرح:</b> ' + esc(q.e) + '</div>';
+  html += '<div class="srs-next">' + nextReviewText(c) + '</div>';
+  fb.innerHTML = html;
+  $('scoreBadge').textContent = '✔ ' + scoreNow() + ' صحيح';
+  $('nextBtn').classList.remove('hidden');
+  $('nextBtn').focus({preventScroll:true});
+}
+function nextQuestion(){
+  if (!state.locked) return;
+  if (state.idx === state.questions.length - 1){ finishQuiz(); return; }
+  state.idx++;
+  renderQuestion();
+  window.scrollTo({top:0});
+}
+$('nextBtn').addEventListener('click', nextQuestion);
+document.addEventListener('keydown', (e) => {
+  if (els.quiz.classList.contains('hidden')) return;
+  if (e.key === 'Enter' && state && state.locked){ e.preventDefault(); nextQuestion(); return; }
+  const n = parseInt(e.key, 10);
+  if (n >= 1 && n <= 9 && state && !state.locked && !isMeq(state.questions[state.idx]) && state.recallOpen){
+    const q = state.questions[state.idx];
+    if (q.o[n-1]) pickOption(q.o[n-1].l);
+  }
+});
+$('quitBtn').addEventListener('click', () => {
+  if (confirm('هل تريد الخروج من الاختبار؟')) { state = null; show('home'); renderHome(); }
+});
+
+/* ---------- RESULT ---------- */
+function finishQuiz(){
+  $('qProgress').value = 100;
+  const total = state.questions.length;
+  const right = scoreNow();
+  const pct = Math.round((right / total) * 100);
+  $('resScore').textContent = pct + '%';
+  let msg = 'شد حيلك في المذاكرة 💪';
+  if (pct >= 90) msg = 'ممتاز جداً! 🏆';
+  else if (pct >= 75) msg = 'نتيجة حلوة جداً 👏';
+  else if (pct >= 50) msg = 'كويس، كمّل مراجعة 📖';
+  $('resSub').textContent = 'إجابات صحيحة: ' + right + ' من ' + total + ' — ' + msg;
+  const singleMod = !state.qMods || state.qMods.every(x => x === state.modId);
+  if (singleMod){
+    const prev = loadJSON('best_' + state.modId, null);
+    if (!prev || pct > prev.pct) saveJSON('best_' + state.modId, {pct, date: Date.now()});
+  }
+  saveJSON('lastResult', {modId: state.modId, pct, right, total, date: Date.now()});
+  let dueNow = 0;
+  getModules().forEach(m => { dueNow += srsStats(m.id).due; });
+  $('resSrs').textContent = '📅 التكرار المتباعد شغال: اللي غلطت فيه هيرجع لك قريب، واللي عرفت إجابته هيرجع بعد فترة أطول. مستحق اليوم دلوقتي: ' + dueNow + ' سؤال.';
+  const wl = $('wrongList');
+  wl.innerHTML = '';
+  const wrong = state.questions.map((q, i) => ({q, a: state.answers[i]})).filter(x => !isCorrect(x.q, x.a));
+  const h = document.createElement('div');
+  h.className = 'card';
+  h.style.marginTop = '14px';
+  if (wrong.length){
+    h.innerHTML = '<b>مراجعة الأخطاء (' + wrong.length + ')</b>';
+    wl.appendChild(h);
+    wrong.forEach(x => wl.appendChild(reviewItem(x.q, x.a)));
+  } else {
+    h.innerHTML = '<b>🎉 مفيش أخطاء — كل الإجابات صحيحة!</b>';
+    wl.appendChild(h);
+  }
+  show('result');
+}
+function reviewItem(q, a){
+  const div = document.createElement('div');
+  div.className = 'review-item';
+  const rmid = modIdOf(q);
+  const rimp = rmid ? importance(rmid, q) : 1;
+  let html = (rimp >= 3 ? '<div><span class="pill ok">⭐ سؤال مهم</span></div>' : '') + '<div class="rq">' + esc(q.q) + '</div>';
+  if (a && a.recallText) html += '<div><span class="pill ok">إجابتك المكتوبة: ' + esc(a.recallText) + '</span></div>';
+  if (isMeq(q)){
+    if (a) html += '<div><span class="pill ' + (a.correct ? 'ok' : 'bad') + '">تقييمك: ' + (a.correct ? 'عرفت أجاوب ✅' : 'محتاج مراجعة ❌') + '</span></div>';
+    else html += '<div><span class="pill bad">لم تحل هذا السؤال</span></div>';
+    html += '<div class="model-answer" style="margin-top:8px"><div class="model-title">نموذج الإجابة</div>' + esc(q.ans) + '</div>';
+  } else {
+    const correctOpt = q.o.find(o => o.l === q.a);
+    html += '<div><span class="pill ok">الإجابة الصحيحة: ' + esc(q.a) + ') ' + esc(correctOpt ? correctOpt.t : '') + '</span></div>';
+    if (a && a.picked !== q.a){
+      const p = q.o.find(o => o.l === a.picked);
+      html += '<div><span class="pill bad">إجابتك: ' + esc(a.picked) + ') ' + esc(p ? p.t : '') + '</span></div>';
+    } else if (!a){
+      html += '<div><span class="pill bad">لم تجب على هذا السؤال</span></div>';
+    }
+    if (q.e) html += '<div class="expl" style="color:#475569;font-size:.9rem;margin-top:6px"><b>الشرح:</b> ' + esc(q.e) + '</div>';
+  }
+  div.innerHTML = html;
+  return div;
+}
+$('wrongToggle').addEventListener('click', () => { $('wrongList').scrollIntoView({behavior:'smooth'}); });
+$('homeBtn').addEventListener('click', () => { state = null; show('home'); renderHome(); });
+$('retryBtn').addEventListener('click', () => {
+  if (!state) { show('home'); renderHome(); return; }
+  const items = state.questions.map((q, i) => ({q, modId: curModId(i)}));
+  launchSession(shuffle(items), { modId: state.modId, modName: state.modName, recall: state.recall, mode: state.mode });
+});
+
+/* ---------- REVIEW MODE ---------- */
+function openReview(modId){
+  const m = getModule(modId);
+  $('reviewTitle').textContent = m.icon + ' ' + m.name + ' — ' + countText(m);
+  const list = $('reviewList');
+  list.innerHTML = '';
+  m.questions.forEach((q, i) => {
+    const d = document.createElement('details');
+    d.className = 'rev';
+    let html = '<summary>' + (i + 1) + '. ' + (importance(m.id, q) >= 3 ? '⭐ ' : '') + esc(q.q) + '</summary>';
+    if (q.img) html += '<img class="q-img small" src="' + esc(q.img) + '" alt="صورة السؤال">';
+    if (isMeq(q)){
+      html += '<div class="model-answer" style="margin-top:10px"><div class="model-title">نموذج الإجابة</div>' + esc(q.ans) + '</div>';
+    } else {
+      const correctOpt = q.o.find(o => o.l === q.a);
+      html += '<div style="margin-top:10px">';
+      q.o.forEach(o => {
+        const cls = o.l === q.a ? ' style="color:#15803d;font-weight:700"' : '';
+        html += '<div' + cls + '>' + esc(o.l) + ') ' + esc(o.t) + (o.l === q.a ? ' ✅' : '') + '</div>';
+      });
+      html += '</div>';
+      if (q.e) html += '<div class="expl" style="margin-top:8px;color:#475569;font-size:.9rem"><b>الشرح:</b> ' + esc(q.e) + '</div>';
+    }
+    html += '<div class="mod-meta" style="margin-top:8px">' + esc(q.sec) + (q.src ? ' • ' + esc(q.src) : '') + '</div>';
+    d.innerHTML = html;
+    list.appendChild(d);
+  });
+  show('review');
+}
+$('reviewBack').addEventListener('click', () => { show('home'); renderHome(); });
+$('reviewBtn').addEventListener('click', () => { if (setupMod) openReview(setupMod.id); });
+
+renderHome();
+
+/* ---------- PWA: install button + offline cache ---------- */
+let installEvt = null;
+const installBtn = $('installBtn');
+window.addEventListener('beforeinstallprompt', (ev) => {
+  ev.preventDefault(); installEvt = ev;
+  if (installBtn) installBtn.classList.remove('hidden');
+});
+if (installBtn) installBtn.addEventListener('click', async () => {
+  if (!installEvt) return;
+  installEvt.prompt();
+  try { await installEvt.userChoice; } catch(e){}
+  installEvt = null;
+  installBtn.classList.add('hidden');
+});
+window.addEventListener('appinstalled', () => { if (installBtn) installBtn.classList.add('hidden'); });
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}); });
+}
+</script>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"edd0c47c6a254954a191049eb4eb9b16","r":1,"spa":2}' crossorigin="anonymous"></script>
+</body>
+</html>
