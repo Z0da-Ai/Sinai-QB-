@@ -18,6 +18,16 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    // True when the user completed a full sign-in/re-authentication within maxAgeMillis.
+    // Firebase sets auth_time (seconds) on the ID token when the user actually proves identity.
+    function freshAuth(maxAgeMillis) {
+      return isSignedIn()
+        && 'auth_time' in request.auth.token
+        && request.auth.token.auth_time is int
+        && request.auth.token.auth_time > 0
+        && request.time.toMillis() - request.auth.token.auth_time * 1000 <= maxAgeMillis;
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -330,8 +340,23 @@ service cloud.firestore {
         && data.sessionShortId is string && data.sessionShortId.size() <= 32
         && data.switchCountWindow is int && data.switchCountWindow >= 0 && data.switchCountWindow <= 100
         && (!('lastSwitchAt' in data) || data.lastSwitchAt is timestamp)
+        && (!('approvedTransferId' in data) || (data.approvedTransferId is string && data.approvedTransferId.size() <= 128))
         && data.lastActivityAt is timestamp
         && data.status in ['active', 'revoked'];
+    }
+
+    function isValidDeviceTransferRequest(data) {
+      return data.userId is string && data.userId.size() <= 128 && data.userId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.userEmail is string && data.userEmail.size() <= 160
+        && data.requesterDeviceId is string && data.requesterDeviceId.size() >= 1 && data.requesterDeviceId.size() <= 128
+        && data.requesterLabel is string && data.requesterLabel.size() >= 1 && data.requesterLabel.size() <= 120
+        && data.activeDeviceId is string && data.activeDeviceId.size() >= 1 && data.activeDeviceId.size() <= 128
+        && data.activeDeviceLabel is string && data.activeDeviceLabel.size() >= 1 && data.activeDeviceLabel.size() <= 120
+        && data.status in ['pending', 'approved', 'denied', 'cancelled', 'completed']
+        && data.createdAt is timestamp
+        && data.expiresAt is timestamp
+        && (!('approvedByDeviceId' in data) || (data.approvedByDeviceId is string && data.approvedByDeviceId.size() <= 128))
+        && (!('approvedAt' in data) || data.approvedAt is timestamp);
     }
 
     function isValidLoginEvent(data) {
@@ -602,14 +627,16 @@ service cloud.firestore {
     match /payments/{paymentId} {
       allow get: if isValidId(paymentId) && isSignedIn() && (isSupportStaff() || (resource != null && existing().userId == request.auth.uid));
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isSupportStaff());
+      // getAfter()/existsAfter() see the subscription both when it already exists
+      // (two-step submit) and when it is created in the same batch as the payment.
       allow create: if isValidId(paymentId) && isVerified()
         && isValidPayment(incoming())
         && incoming().userId == request.auth.uid
         && incoming().status == 'pending'
         && incoming().createdAt == request.time
-        && exists(/databases/$(database)/documents/subscriptions/$(incoming().subscriptionId))
-        && get(/databases/$(database)/documents/subscriptions/$(incoming().subscriptionId)).data.userId == request.auth.uid
-        && incoming().amountEgp == get(/databases/$(database)/documents/subscriptions/$(incoming().subscriptionId)).data.priceEgp;
+        && existsAfter(/databases/$(database)/documents/subscriptions/$(incoming().subscriptionId))
+        && getAfter(/databases/$(database)/documents/subscriptions/$(incoming().subscriptionId)).data.userId == request.auth.uid
+        && incoming().amountEgp == getAfter(/databases/$(database)/documents/subscriptions/$(incoming().subscriptionId)).data.priceEgp;
       allow update: if isValidId(paymentId) && isPlatformAdmin()
         && isValidPayment(incoming())
         && incoming().userId == existing().userId
@@ -653,18 +680,88 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Device transfer requests: one device asks, the currently active device answers.
+    match /deviceTransferRequests/{requestId} {
+      allow get: if isValidId(requestId) && isSignedIn() && (isSupportStaff() || (resource != null && existing().userId == request.auth.uid));
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isSupportStaff());
+      allow create: if isValidId(requestId) && isVerified() && freshAuth(600000)
+        && isValidDeviceTransferRequest(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().expiresAt > request.time
+        && incoming().requesterDeviceId != incoming().activeDeviceId;
+      allow update: if isValidId(requestId) && isVerified() && isValidDeviceTransferRequest(incoming())
+        && incoming().userId == existing().userId
+        && incoming().requesterDeviceId == existing().requesterDeviceId
+        && incoming().activeDeviceId == existing().activeDeviceId
+        && incoming().createdAt == existing().createdAt
+        && incoming().expiresAt == existing().expiresAt
+        && (
+          // Requester cancels its own pending request
+          (existing().status == 'pending' && incoming().status == 'cancelled'
+            && request.auth.uid == existing().userId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status']))
+          ||
+          // The currently active device approves or denies the request
+          (existing().status == 'pending' && incoming().status in ['approved', 'denied']
+            && request.auth.uid == existing().userId
+            && existing().requesterDeviceId != existing().activeDeviceId
+            && incoming().approvedByDeviceId == existing().activeDeviceId
+            && incoming().approvedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approvedByDeviceId', 'approvedAt']))
+          ||
+          // The requesting device marks an approved request as completed after switching
+          (existing().status == 'approved' && incoming().status == 'completed'
+            && request.auth.uid == existing().userId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status']))
+          ||
+          isSupportStaff()
+        );
+      allow delete: if isValidId(requestId) && isSupportStaff();
+    }
+
     match /activeSessions/{userId} {
       allow get: if isValidId(userId) && isSignedIn() && (request.auth.uid == userId || isSupportStaff());
       allow list: if isSupportStaff();
       allow create: if isValidId(userId) && isVerified() && request.auth.uid == userId
         && isValidActiveSession(incoming())
         && incoming().userId == request.auth.uid
+        && incoming().status == 'active'
         && incoming().lastActivityAt == request.time;
       allow update: if isValidId(userId) && isVerified() && isValidActiveSession(incoming())
         && incoming().userId == existing().userId
         && (
-          (request.auth.uid == userId && incoming().diff(existing()).affectedKeys().hasOnly(['activeDeviceId', 'sessionShortId', 'switchCountWindow', 'lastSwitchAt', 'lastActivityAt', 'status']))
-          || (isSupportStaff() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'switchCountWindow', 'lastActivityAt', 'activeDeviceId']))
+          // Routine activity ping from the currently active device only
+          (request.auth.uid == userId
+            && existing().status == 'active' && incoming().status == 'active'
+            && incoming().activeDeviceId == existing().activeDeviceId
+            && incoming().sessionShortId == existing().sessionShortId
+            && incoming().switchCountWindow == existing().switchCountWindow
+            && incoming().diff(existing()).affectedKeys().hasOnly(['lastActivityAt']))
+          ||
+          // Re-activation after an admin reset (only staff can set a session to revoked)
+          (request.auth.uid == userId
+            && existing().status == 'revoked' && incoming().status == 'active'
+            && incoming().switchCountWindow <= existing().switchCountWindow
+            && incoming().diff(existing()).affectedKeys().hasOnly(['activeDeviceId', 'sessionShortId', 'switchCountWindow', 'lastSwitchAt', 'lastActivityAt', 'status', 'approvedTransferId']))
+          ||
+          // Device switch: fresh Google re-auth + transfer approved by the previous active device
+          (request.auth.uid == userId
+            && existing().status == 'active' && incoming().status == 'active'
+            && incoming().activeDeviceId != existing().activeDeviceId
+            && freshAuth(600000)
+            && 'approvedTransferId' in incoming()
+            && exists(/databases/$(database)/documents/deviceTransferRequests/$(incoming().approvedTransferId))
+            && get(/databases/$(database)/documents/deviceTransferRequests/$(incoming().approvedTransferId)).data.userId == request.auth.uid
+            && get(/databases/$(database)/documents/deviceTransferRequests/$(incoming().approvedTransferId)).data.status == 'approved'
+            && get(/databases/$(database)/documents/deviceTransferRequests/$(incoming().approvedTransferId)).data.requesterDeviceId == incoming().activeDeviceId
+            && get(/databases/$(database)/documents/deviceTransferRequests/$(incoming().approvedTransferId)).data.activeDeviceId == existing().activeDeviceId
+            && incoming().switchCountWindow == existing().switchCountWindow + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['activeDeviceId', 'sessionShortId', 'switchCountWindow', 'lastSwitchAt', 'lastActivityAt', 'status', 'approvedTransferId']))
+          ||
+          // Staff moderation (support reset / revoke)
+          (isSupportStaff() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'switchCountWindow', 'lastActivityAt', 'activeDeviceId']))
         );
       allow delete: if isValidId(userId) && isSupportStaff();
     }
