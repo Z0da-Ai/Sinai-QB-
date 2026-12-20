@@ -20,6 +20,7 @@ import type {
 } from '../types/domain.ts';
 import { getCopy } from '../lib/i18n.ts';
 import { formatEgp } from '../lib/securityLogic.ts';
+import { getReadableFirestoreError } from '../lib/firebase.ts';
 import { getProductModuleIds, getProductPlanId } from '../services/platformService.ts';
 import {
   PAYMENT_ACCOUNT_NUMBER,
@@ -170,12 +171,23 @@ export const LandingStorefront: React.FC<LandingStorefrontProps> = ({
       setExternalRef('');
       setReceiptNote('');
       setSelectedProduct(null);
-    } catch {
-      setOrderError(
-        isAr
-          ? 'تعذر إرسال الطلب حاليًا. تأكد من تسجيل الدخول وحاول مجددًا.'
-          : 'Could not submit payment proof. Verify you are signed in and try again.',
-      );
+    } catch (error) {
+      const detail = getReadableFirestoreError(error);
+      let reason: string;
+      if (detail.includes('PRODUCT_NOT_CONFIGURED')) {
+        reason = isAr
+          ? 'هذه الباقة غير مهيأة في قاعدة البيانات بعد. تواصل مع الدعم الفني.'
+          : 'This package is not set up in the database yet. Please contact support.';
+      } else if (/permission|insufficient/i.test(detail)) {
+        reason = isAr
+          ? 'قاعدة البيانات رفضت الطلب (صلاحيات). حدّث الصفحة وحاول مجددًا، وإن استمرت المشكلة تواصل مع الدعم الفني.'
+          : 'The database rejected the request (permissions). Refresh the page and try again, or contact support.';
+      } else {
+        reason = isAr
+          ? `تعذر إرسال الطلب حاليًا. تأكد من الاتصال وحاول مجددًا. (${detail})`
+          : `Could not submit payment proof right now. Check your connection and try again. (${detail})`;
+      }
+      setOrderError(reason);
     } finally {
       setSubmitting(false);
     }

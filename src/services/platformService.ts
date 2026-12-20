@@ -30,6 +30,7 @@ import {
   generateOpaqueId,
   getOrCreateLocalDeviceToken,
   hashDeviceToken,
+  isAccessWindowOpen,
 } from '../lib/securityLogic.ts';
 import {
   EXTRA_PLAN_DAYS,
@@ -66,6 +67,7 @@ import type {
   ActiveSession,
   AuditLog,
   Cohort,
+  DeviceTransferRequest,
   EntitlementDoc,
   ExamConfig,
   Faculty,
@@ -116,7 +118,7 @@ export async function ensureUserProfileAndRole(
   preferredLocale: 'en' | 'ar',
 ): Promise<{ profile: UserProfile; role: UserRoleCode }> {
   const uid = fbUser.uid;
-  const email = fbUser.email ?? 'student@arish.edu.eg';
+  const email = (fbUser.email ?? 'student@arish.edu.eg').slice(0, 160);
   const displayName = (fbUser.displayName || email.split('@')[0] || 'Medical Student').slice(0, 120);
 
   let profile: UserProfile;
@@ -200,7 +202,34 @@ export interface DeviceSessionCheckResult {
   activeDeviceLabel?: string;
   remainingCooldownDays?: number;
   riskLevel: 'low' | 'medium' | 'high' | 'critical';
-  verificationPreviewCode?: string;
+}
+
+export interface DeviceTransferInfo {
+  id: string;
+  requesterDeviceId: string;
+  requesterLabel: string;
+  activeDeviceId: string;
+  activeDeviceLabel: string;
+  expiresAtMs: number;
+}
+
+export type DeviceTransferStatus = DeviceTransferRequest['status'] | 'expired';
+
+const TRANSFER_TTL_MS = 10 * 60 * 1000;
+const TRANSFER_APPROVAL_TTL_MS = 10 * 60 * 1000;
+
+async function getLocalDeviceIdentity(uid: string): Promise<{
+  deviceTokenHash: string;
+  deviceId: string;
+  meta: ReturnType<typeof detectDeviceMetadata>;
+}> {
+  const rawToken = getOrCreateLocalDeviceToken();
+  const deviceTokenHash = await hashDeviceToken(rawToken);
+  return {
+    deviceTokenHash,
+    deviceId: `${uid.slice(0, 12)}_${deviceTokenHash.slice(0, 16)}`,
+    meta: detectDeviceMetadata(),
+  };
 }
 
 /**
@@ -313,12 +342,29 @@ export async function verifyAndRegisterDeviceSession(
   // Case 2: Matches the single active device (same browser, multiple tabs allowed!)
   if (activeSession.activeDeviceId === currentDeviceId) {
     try {
-      await updateDoc(doc(db, 'activeSessions', uid), {
+      const deviceRef = doc(db, 'registeredDevices', currentDeviceId);
+      const deviceSnap = await getDoc(deviceRef);
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'activeSessions', uid), {
         lastActivityAt: serverTimestamp(),
       });
-      await updateDoc(doc(db, 'registeredDevices', currentDeviceId), {
-        lastActivityAt: serverTimestamp(),
-      });
+      if (deviceSnap.exists()) {
+        batch.update(deviceRef, { lastActivityAt: serverTimestamp() });
+      } else {
+        // Self-heal a missing device record so a stale session never locks the owner out.
+        batch.set(deviceRef, {
+          userId: uid,
+          deviceTokenHash,
+          deviceLabel: meta.deviceLabel,
+          deviceType: meta.deviceType,
+          osFamily: meta.osFamily,
+          browserFamily: meta.browserFamily,
+          status: 'authorized',
+          firstAuthorizedAt: serverTimestamp(),
+          lastActivityAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `activeSessions/${uid}`);
     }
@@ -398,38 +444,273 @@ export async function verifyAndRegisterDeviceSession(
     };
   }
 
-  // Generate 6-digit challenge code (in production sent strictly via email/OTP provider)
-  const previewCode = String(100000 + Math.floor(Math.random() * 900000));
   return {
     status: 'challenge_required',
     deviceId: currentDeviceId,
     sessionShortId: activeSession.sessionShortId,
     activeDeviceLabel,
     riskLevel: risk.riskLevel,
-    verificationPreviewCode: previewCode,
   };
 }
 
-export async function completeDeviceSwitch(fbUser: FirebaseUser): Promise<string> {
+/**
+ * Creates a pending transfer request from this (new) device. The request must be
+ * approved on the currently active device, and the caller must have completed a
+ * fresh Google re-authentication (Firestore rules check auth_time).
+ */
+export async function requestDeviceTransfer(fbUser: FirebaseUser): Promise<DeviceTransferInfo> {
   const uid = fbUser.uid;
   const email = fbUser.email ?? '';
-  const rawToken = getOrCreateLocalDeviceToken();
-  const deviceTokenHash = await hashDeviceToken(rawToken);
-  const meta = detectDeviceMetadata();
-  const newDeviceId = `${uid.slice(0, 12)}_${deviceTokenHash.slice(0, 16)}`;
+  const { deviceId, meta } = await getLocalDeviceIdentity(uid);
+
+  let activeSession: ActiveSession | null = null;
+  try {
+    const sessSnap = await getDoc(doc(db, 'activeSessions', uid));
+    if (sessSnap.exists()) {
+      activeSession = sessSnap.data() as ActiveSession;
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, `activeSessions/${uid}`);
+  }
+
+  if (
+    !activeSession ||
+    activeSession.status !== 'active' ||
+    !activeSession.activeDeviceId ||
+    activeSession.activeDeviceId === deviceId
+  ) {
+    throw new Error('NO_ACTIVE_OTHER_DEVICE');
+  }
+
+  const policy = await getSecurityPolicy();
+  const cooldown = canSwitchDevice(
+    activeSession.switchCountWindow,
+    policy.maxSwitchesPerWindow,
+    toMillis(activeSession.lastSwitchAt),
+    policy.cooldownWindowDays,
+  );
+  if (!cooldown.allowed) {
+    throw new Error(cooldown.reason);
+  }
+
+  let activeDeviceLabel = 'Primary device';
+  try {
+    const oldDevSnap = await getDoc(doc(db, 'registeredDevices', activeSession.activeDeviceId));
+    if (oldDevSnap.exists()) {
+      activeDeviceLabel = (oldDevSnap.data() as RegisteredDevice).deviceLabel;
+    }
+  } catch {
+    // Non-fatal label lookup.
+  }
+
+  // Cancel older pending requests from this same device so only one stays open.
+  try {
+    const pendingSnap = await getDocs(
+      query(
+        collection(db, 'deviceTransferRequests'),
+        where('userId', '==', uid),
+        where('status', '==', 'pending'),
+        limit(10),
+      ),
+    );
+    await Promise.all(
+      pendingSnap.docs
+        .filter((d) => (d.data() as DeviceTransferRequest).requesterDeviceId === deviceId)
+        .map((d) => updateDoc(d.ref, { status: 'cancelled' })),
+    );
+  } catch {
+    // Cleanup is best effort.
+  }
+
+  const requestId = generateOpaqueId('dtr');
+  const expiresAtMs = Date.now() + TRANSFER_TTL_MS;
+  try {
+    await setDoc(doc(db, 'deviceTransferRequests', requestId), {
+      userId: uid,
+      userEmail: email,
+      requesterDeviceId: deviceId,
+      requesterLabel: meta.deviceLabel,
+      activeDeviceId: activeSession.activeDeviceId,
+      activeDeviceLabel,
+      status: 'pending',
+      createdAt: serverTimestamp(),
+      expiresAt: Timestamp.fromMillis(expiresAtMs),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `deviceTransferRequests/${requestId}`);
+  }
+
+  return {
+    id: requestId,
+    requesterDeviceId: deviceId,
+    requesterLabel: meta.deviceLabel,
+    activeDeviceId: activeSession.activeDeviceId,
+    activeDeviceLabel,
+    expiresAtMs,
+  };
+}
+
+/**
+ * Active device listener: reports the newest pending transfer request from
+ * another device so the owner can approve or deny it on the old device.
+ */
+export function subscribePendingDeviceTransfers(
+  uid: string,
+  activeDeviceId: string,
+  onChange: (request: DeviceTransferRequest | null) => void,
+): () => void {
+  const q = query(
+    collection(db, 'deviceTransferRequests'),
+    where('userId', '==', uid),
+    where('status', '==', 'pending'),
+    limit(10),
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const now = Date.now();
+      const valid = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<DeviceTransferRequest, 'id'>) }))
+        .filter((r) => {
+          if (r.requesterDeviceId === activeDeviceId) return false;
+          if (r.activeDeviceId !== activeDeviceId) return false;
+          const expiresMs = toMillis(r.expiresAt);
+          return expiresMs === null || expiresMs > now;
+        })
+        .sort((a, b) => (toMillis(b.createdAt) ?? 0) - (toMillis(a.createdAt) ?? 0));
+      onChange(valid[0] ?? null);
+    },
+    () => {
+      // Transient listener failure: rules still enforce the session.
+    },
+  );
+}
+
+/** Watches the transfer request status from the requesting (new) device. */
+export function subscribeDeviceTransferStatus(
+  requestId: string,
+  onChange: (status: DeviceTransferStatus) => void,
+): () => void {
+  return onSnapshot(
+    doc(db, 'deviceTransferRequests', requestId),
+    (snap) => {
+      if (!snap.exists()) {
+        onChange('expired');
+        return;
+      }
+      const data = snap.data() as DeviceTransferRequest;
+      const expiresMs = toMillis(data.expiresAt);
+      if ((data.status === 'pending' || data.status === 'approved') && expiresMs !== null && expiresMs <= Date.now()) {
+        onChange('expired');
+        return;
+      }
+      onChange(data.status);
+    },
+    () => {
+      // Ignore transient listener errors; the request will expire on its own.
+    },
+  );
+}
+
+/** Approve or deny a pending transfer request from the currently active device. */
+export async function respondToDeviceTransfer(
+  fbUser: FirebaseUser,
+  requestId: string,
+  approve: boolean,
+): Promise<void> {
+  const uid = fbUser.uid;
+  const { deviceId } = await getLocalDeviceIdentity(uid);
+  const requestRef = doc(db, 'deviceTransferRequests', requestId);
+  const requestSnap = await getDoc(requestRef);
+  if (!requestSnap.exists()) {
+    throw new Error('TRANSFER_REQUEST_NOT_FOUND');
+  }
+  const request = requestSnap.data() as DeviceTransferRequest;
+  if (request.userId !== uid || request.status !== 'pending') {
+    throw new Error('TRANSFER_REQUEST_NOT_PENDING');
+  }
+  const expiresMs = toMillis(request.expiresAt);
+  if (expiresMs !== null && expiresMs <= Date.now()) {
+    throw new Error('TRANSFER_REQUEST_EXPIRED');
+  }
+  if (request.activeDeviceId !== deviceId || request.requesterDeviceId === deviceId) {
+    throw new Error('NOT_ACTIVE_DEVICE');
+  }
+  const sessSnap = await getDoc(doc(db, 'activeSessions', uid));
+  const session = sessSnap.exists() ? (sessSnap.data() as ActiveSession) : null;
+  if (!session || session.status !== 'active' || session.activeDeviceId !== deviceId) {
+    throw new Error('NOT_ACTIVE_DEVICE');
+  }
+  try {
+    await updateDoc(requestRef, {
+      status: approve ? 'approved' : 'denied',
+      approvedByDeviceId: deviceId,
+      approvedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `deviceTransferRequests/${requestId}`);
+  }
+}
+
+/**
+ * Completes the session move only after the active device approved the request
+ * and the caller re-authenticated freshly with Google. Approved by rules too.
+ */
+export async function completeDeviceSwitch(
+  fbUser: FirebaseUser,
+  transferRequestId: string,
+): Promise<string> {
+  const uid = fbUser.uid;
+  const email = fbUser.email ?? '';
+  const { deviceTokenHash, meta, deviceId: newDeviceId } = await getLocalDeviceIdentity(uid);
   const sessionShortId = generateOpaqueId('s').slice(0, 10);
+
+  if (!transferRequestId) {
+    throw new Error('TRANSFER_VERIFICATION_REQUIRED');
+  }
+  const reqSnap = await getDoc(doc(db, 'deviceTransferRequests', transferRequestId));
+  if (!reqSnap.exists()) {
+    throw new Error('TRANSFER_REQUEST_NOT_FOUND');
+  }
+  const transfer = reqSnap.data() as DeviceTransferRequest;
+  if (
+    transfer.userId !== uid ||
+    transfer.status !== 'approved' ||
+    transfer.requesterDeviceId !== newDeviceId
+  ) {
+    throw new Error('TRANSFER_NOT_APPROVED');
+  }
+  const approvedAtMs = toMillis(transfer.approvedAt);
+  if (approvedAtMs === null || Date.now() - approvedAtMs > TRANSFER_APPROVAL_TTL_MS) {
+    throw new Error('TRANSFER_APPROVAL_EXPIRED');
+  }
 
   const sessSnap = await getDoc(doc(db, 'activeSessions', uid));
   const prev = sessSnap.exists() ? (sessSnap.data() as ActiveSession) : null;
+  if (!prev || prev.status !== 'active' || prev.activeDeviceId !== transfer.activeDeviceId) {
+    throw new Error('ACTIVE_SESSION_CHANGED');
+  }
+  if (prev.activeDeviceId === newDeviceId) {
+    return prev.sessionShortId;
+  }
+
+  const policy = await getSecurityPolicy();
+  const cooldown = canSwitchDevice(
+    prev.switchCountWindow,
+    policy.maxSwitchesPerWindow,
+    toMillis(prev.lastSwitchAt),
+    policy.cooldownWindowDays,
+  );
+  if (!cooldown.allowed) {
+    throw new Error(cooldown.reason);
+  }
 
   const batch = writeBatch(db);
-  if (prev && prev.activeDeviceId && prev.activeDeviceId !== newDeviceId) {
-    batch.update(doc(db, 'registeredDevices', prev.activeDeviceId), {
-      status: 'revoked',
-      revokedReason: 'Replaced by user-verified device switch',
-      lastActivityAt: serverTimestamp(),
-    });
-  }
+  batch.update(doc(db, 'registeredDevices', prev.activeDeviceId), {
+    status: 'revoked',
+    revokedReason: 'Replaced by verified device transfer',
+    lastActivityAt: serverTimestamp(),
+  });
   let newDevExists = false;
   try {
     const newDevSnap = await getDoc(doc(db, 'registeredDevices', newDeviceId));
@@ -459,11 +740,13 @@ export async function completeDeviceSwitch(fbUser: FirebaseUser): Promise<string
     userId: uid,
     activeDeviceId: newDeviceId,
     sessionShortId,
-    switchCountWindow: (prev?.switchCountWindow ?? 0) + 1,
+    switchCountWindow: prev.switchCountWindow + 1,
     lastSwitchAt: serverTimestamp(),
     lastActivityAt: serverTimestamp(),
     status: 'active',
+    approvedTransferId: transferRequestId,
   });
+  batch.update(doc(db, 'deviceTransferRequests', transferRequestId), { status: 'completed' });
   batch.set(doc(db, 'loginEvents', generateOpaqueId('lgn')), {
     userId: uid,
     userEmail: email,
@@ -471,7 +754,7 @@ export async function completeDeviceSwitch(fbUser: FirebaseUser): Promise<string
     outcome: 'device_switched',
     riskScore: 30,
     riskLevel: 'medium',
-    reason: 'User verified new device; previous session revoked',
+    reason: 'Owner re-authenticated and active device approved the transfer; previous session revoked',
     createdAt: serverTimestamp(),
   });
   try {
@@ -1203,62 +1486,120 @@ export async function createPendingSubscriptionOrder(params: {
   externalRef: string;
   receiptNote: string;
 }): Promise<string> {
-  const subId = generateOpaqueId('sub');
-  const payId = generateOpaqueId('pay');
   const txRef = params.externalRef.trim().slice(0, 90);
-  const isOwnerBypass = params.uid === 'dev_owner_zodamoda2007';
+  if (txRef.length < 3) {
+    throw new Error('Transaction reference is too short.');
+  }
 
-  const batch = writeBatch(db);
-  const now = new Date();
-  const expires = new Date(now.getTime() + 180 * 86_400_000);
-  const grants = isOwnerBypass ? computeEntitlementGrants(params.product.code) : [];
+  // Price the order from the live product document. Firestore rules compare the
+  // subscription price and payment amount with that document, so a stale UI price
+  // must never be sent.
+  let liveProduct: Product | null = null;
+  try {
+    const productSnap = await getDoc(doc(db, 'products', params.product.id));
+    if (productSnap.exists()) {
+      liveProduct = { id: productSnap.id, ...(productSnap.data() as Omit<Product, 'id'>) };
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, `products/${params.product.id}`);
+  }
+  if (!liveProduct) {
+    throw new Error('PRODUCT_NOT_CONFIGURED');
+  }
+  const priceEgp =
+    typeof liveProduct.priceEgp === 'number' ? liveProduct.priceEgp : params.product.priceEgp;
+  const productCode = liveProduct.code;
 
-  batch.set(doc(db, 'subscriptions', subId), {
-    userId: params.uid,
-    userEmail: params.email,
-    userName: params.displayName.slice(0, 120),
-    productId: params.product.id,
-    productCode: params.product.code,
-    priceEgp: params.product.priceEgp,
-    status: isOwnerBypass ? 'active' : 'pending',
-    paymentStatus: isOwnerBypass ? 'paid' : 'pending_verification',
-    transactionRef: txRef,
-    createdAt: serverTimestamp(),
-    ...(isOwnerBypass ? { activatedAt: Timestamp.fromDate(now), expiresAt: Timestamp.fromDate(expires) } : {}),
-  });
-  batch.set(doc(db, 'payments', payId), {
-    userId: params.uid,
-    userEmail: params.email,
-    subscriptionId: subId,
-    provider: params.provider,
-    amountEgp: params.product.priceEgp,
-    externalRef: txRef,
-    ...(params.receiptNote.trim() ? { receiptNote: params.receiptNote.trim().slice(0, 390) } : {}),
-    status: isOwnerBypass ? 'verified' : 'pending',
-    createdAt: serverTimestamp(),
-  });
-
-  if (isOwnerBypass) {
-    for (const featureKey of grants) {
-      const entId = buildEntitlementId(params.uid, featureKey);
-      batch.set(doc(db, 'entitlements', entId), {
-        userId: params.uid,
-        subscriptionId: subId,
-        featureKey,
-        status: 'active',
-        validFrom: Timestamp.fromDate(now),
-        validUntil: Timestamp.fromDate(expires),
-        grantedBy: params.uid,
+  const hasLivePayment = async (subscriptionId: string): Promise<boolean> => {
+    try {
+      const paySnap = await getDocs(
+        query(
+          collection(db, 'payments'),
+          where('userId', '==', params.uid),
+          where('subscriptionId', '==', subscriptionId),
+          limit(5),
+        ),
+      );
+      return paySnap.docs.some((d) => {
+        const status = (d.data() as PaymentDoc).status;
+        return status !== 'rejected' && status !== 'refunded';
       });
+    } catch {
+      return false;
+    }
+  };
+
+  // Retry of an unfinished earlier submission (same product, same transfer reference):
+  // reuse the pending subscription instead of creating a duplicate order.
+  let targetSubId: string | null = null;
+  let targetPrice = priceEgp;
+  try {
+    const existingSnap = await getDocs(
+      query(collection(db, 'subscriptions'), where('userId', '==', params.uid), limit(50)),
+    );
+    const duplicate = existingSnap.docs.find((d) => {
+      const sub = d.data() as SubscriptionDoc;
+      return (
+        sub.productId === liveProduct!.id &&
+        sub.transactionRef === txRef &&
+        sub.status === 'pending'
+      );
+    });
+    if (duplicate) {
+      if (await hasLivePayment(duplicate.id)) {
+        return duplicate.id;
+      }
+      const dupData = duplicate.data() as SubscriptionDoc;
+      targetSubId = duplicate.id;
+      targetPrice = typeof dupData.priceEgp === 'number' ? dupData.priceEgp : priceEgp;
+    }
+  } catch {
+    // Lookup failed: continue with a fresh order.
+  }
+
+  const subId = targetSubId ?? generateOpaqueId('sub');
+  const payId = generateOpaqueId('pay');
+
+  // Important: write the subscription first, then the payment as a separate request.
+  // The payments rule checks that the subscription exists (exists()/get()), and a rule
+  // cannot see documents written in the same batch. A single batch is always rejected
+  // with PERMISSION_DENIED, which was the cause of payment submission failing.
+  if (!targetSubId) {
+    try {
+      await setDoc(doc(db, 'subscriptions', subId), {
+        userId: params.uid,
+        userEmail: params.email,
+        userName: params.displayName.slice(0, 120),
+        productId: liveProduct.id,
+        productCode,
+        priceEgp,
+        status: 'pending',
+        paymentStatus: 'pending_verification',
+        transactionRef: txRef,
+        createdAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, `subscriptions/${subId}`);
     }
   }
 
   try {
-    await batch.commit();
-    return subId;
+    await setDoc(doc(db, 'payments', payId), {
+      userId: params.uid,
+      userEmail: params.email,
+      subscriptionId: subId,
+      provider: params.provider,
+      amountEgp: targetPrice,
+      externalRef: txRef,
+      ...(params.receiptNote.trim() ? { receiptNote: params.receiptNote.trim().slice(0, 390) } : {}),
+      status: 'pending',
+      createdAt: serverTimestamp(),
+    });
   } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, `subscriptions/${subId}`);
+    handleFirestoreError(error, OperationType.CREATE, `payments/${payId}`);
   }
+
+  return subId;
 }
 
 // -----------------------------------------------------------------------------
@@ -1608,16 +1949,37 @@ export async function adminApprovePayment(params: {
   subscription: SubscriptionDoc;
   durationDays?: number;
 }): Promise<{ alreadyProcessed: boolean }> {
+  if (
+    params.payment.subscriptionId !== params.subscription.id ||
+    params.payment.userId !== params.subscription.userId
+  ) {
+    throw new Error('Payment record does not match the selected subscription.');
+  }
+
   const eventId = `evt_${params.payment.id}_verified`;
   const existingEvent = await getDoc(doc(db, 'paymentEvents', eventId));
   if (existingEvent.exists()) {
     return { alreadyProcessed: true };
   }
 
-  const validFrom = Timestamp.now();
-  const validUntil = Timestamp.fromMillis(
-    Date.now() + (params.durationDays ?? 180) * 86_400_000,
-  );
+  // Use the package's own duration instead of a fixed period, so pricing and access stay in sync.
+  let durationDays = params.durationDays;
+  if (!durationDays) {
+    try {
+      const productSnap = await getDoc(doc(db, 'products', params.subscription.productId));
+      const product = productSnap.exists() ? (productSnap.data() as Product) : null;
+      durationDays = product?.durationDays;
+    } catch {
+      durationDays = undefined;
+    }
+  }
+  const safeDuration = Math.max(1, Math.min(3650, Math.round(durationDays ?? 180)));
+  const nowMs = Date.now();
+  // Renewal: keep the remaining time of an active subscription and add the new period.
+  const currentExpiry = toMillis(params.subscription.expiresAt);
+  const baseMs = currentExpiry && currentExpiry > nowMs ? currentExpiry : nowMs;
+  const validFrom = Timestamp.fromMillis(nowMs);
+  const validUntil = Timestamp.fromMillis(baseMs + safeDuration * 86_400_000);
   const grants = computeEntitlementGrants(params.subscription.productCode);
 
   const batch = writeBatch(db);
@@ -1658,7 +2020,7 @@ export async function adminApprovePayment(params: {
     action: 'payment.approve_and_activate',
     targetCollection: 'subscriptions',
     targetId: params.subscription.id,
-    note: `Verified ${params.payment.externalRef} · Granted [${grants.join(', ')}]`,
+    note: `Verified ${params.payment.externalRef} · Granted [${grants.join(', ')}] for ${safeDuration}d`,
     createdAt: serverTimestamp(),
   });
 
@@ -1717,6 +2079,26 @@ export async function adminRevokeSubscription(params: {
   reason: string;
 }): Promise<void> {
   const grants = computeEntitlementGrants(params.subscription.productCode);
+
+  // A feature stays unlocked when another active subscription still covers it.
+  let otherActiveSubs: SubscriptionDoc[] = [];
+  try {
+    const subSnap = await getDocs(
+      query(collection(db, 'subscriptions'), where('userId', '==', params.subscription.userId), limit(50)),
+    );
+    otherActiveSubs = subSnap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<SubscriptionDoc, 'id'>) }))
+      .filter(
+        (s) =>
+          s.id !== params.subscription.id &&
+          s.userId === params.subscription.userId &&
+          s.status === 'active' &&
+          isAccessWindowOpen(s.expiresAt),
+      );
+  } catch {
+    otherActiveSubs = [];
+  }
+
   const batch = writeBatch(db);
   batch.update(doc(db, 'subscriptions', params.subscription.id), {
     status: 'refunded',
@@ -1725,12 +2107,27 @@ export async function adminRevokeSubscription(params: {
   for (const featureKey of grants) {
     const entId = buildEntitlementId(params.subscription.userId, featureKey);
     const snap = await getDoc(doc(db, 'entitlements', entId));
-    if (snap.exists() && snap.data()?.subscriptionId === params.subscription.id) {
-      batch.update(doc(db, 'entitlements', entId), {
-        status: 'revoked',
-        grantedBy: params.actorUid,
-      });
+    if (!snap.exists() || snap.data()?.subscriptionId !== params.subscription.id) {
+      continue;
     }
+    const otherSub = otherActiveSubs.find((s) =>
+      computeEntitlementGrants(s.productCode).includes(featureKey),
+    );
+    if (otherSub) {
+      // Hand the entitlement over to the remaining active subscription.
+      if (otherSub.expiresAt) {
+        batch.update(doc(db, 'entitlements', entId), {
+          subscriptionId: otherSub.id,
+          validUntil: otherSub.expiresAt,
+          grantedBy: params.actorUid,
+        });
+      }
+      continue;
+    }
+    batch.update(doc(db, 'entitlements', entId), {
+      status: 'revoked',
+      grantedBy: params.actorUid,
+    });
   }
   batch.set(doc(db, 'auditLogs', generateOpaqueId('aud')), {
     actorUid: params.actorUid,

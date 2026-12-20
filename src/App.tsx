@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, getRedirectResult, type User as FirebaseUser } from 'firebase/auth';
 import { Globe, Moon, Sun } from 'lucide-react';
-import { auth, logOut, signInWithGoogle, testConnection } from './lib/firebase.ts';
+import { auth, logOut, reauthenticateWithGoogle, signInWithGoogle, testConnection } from './lib/firebase.ts';
 import { getCopy } from './lib/i18n.ts';
 import {
   adminApprovePayment,
@@ -37,6 +37,10 @@ import {
   needsRealCatalogCleanup,
   seedInitialCatalog,
   submitExamAttempt,
+  respondToDeviceTransfer,
+  requestDeviceTransfer,
+  subscribeDeviceTransferStatus,
+  subscribePendingDeviceTransfers,
   subscribeToActiveSession,
   syncArishMedY2S1OfficialPlan,
   syncGrade9OfficialPlans,
@@ -46,7 +50,10 @@ import {
   updateUserLocale,
   verifyAndRegisterDeviceSession,
   type DeviceSessionCheckResult,
+  type DeviceTransferInfo,
+  type DeviceTransferStatus,
 } from './services/platformService.ts';
+import { isAccessWindowOpen } from './lib/securityLogic.ts';
 import { OFFICIAL_QBANK_MODULE_IDS } from './lib/qbankCatalog.ts';
 import {
   SUPPORT_HANDLE,
@@ -58,6 +65,7 @@ import type {
   AcademicPlan,
   ActiveSession,
   AuditLog,
+  DeviceTransferRequest,
   EntitlementDoc,
   ExamConfig,
   Faculty,
@@ -82,6 +90,7 @@ import type {
 } from './types/domain.ts';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { DeviceChallengeModal } from './components/DeviceChallengeModal.tsx';
+import { DeviceTransferApprovalModal } from './components/DeviceTransferApprovalModal.tsx';
 import { LandingStorefront } from './components/LandingStorefront.tsx';
 import { PlannerWorkspace } from './components/PlannerWorkspace.tsx';
 import { QuestionBankWorkspace } from './components/QuestionBankWorkspace.tsx';
@@ -113,6 +122,9 @@ export default function App() {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [role, setRole] = useState<UserRoleCode>('student');
   const [deviceState, setDeviceState] = useState<DeviceSessionCheckResult | null>(null);
+  const [incomingTransfer, setIncomingTransfer] = useState<DeviceTransferRequest | null>(null);
+  const [transferRespondBusy, setTransferRespondBusy] = useState(false);
+  const [transferRespondError, setTransferRespondError] = useState('');
 
   const [products, setProducts] = useState<Product[]>([]);
   const [faculties, setFaculties] = useState<Faculty[]>([]);
@@ -174,16 +186,21 @@ export default function App() {
       setModules(cat.modules);
       setAvailablePlans(cat.plans);
     });
+  }, []);
+
+  // Read the redirect sign-in result only once on mount.
+  useEffect(() => {
     void getRedirectResult(auth).catch((error: any) => {
       if (error?.code === 'auth/unauthorized-domain') {
+        const isAr = document.documentElement.lang === 'ar';
         const domain = typeof window !== 'undefined' ? window.location.hostname : 'رابط موقعك';
-        const msg = locale === 'ar'
+        const msg = isAr
           ? `⚠️ هذا النطاق (${domain}) غير مصرح به في Firebase Console!\n\nلحل المشكلة في دقيقة:\n1. افتح Firebase Console\n2. اذهب إلى Authentication -> Settings -> Authorized domains\n3. اضغط Add Domain وأضف: ${domain}`
           : `⚠️ Domain (${domain}) is not authorized in Firebase Console!\n\nTo fix:\n1. Open Firebase Console\n2. Authentication -> Settings -> Authorized domains\n3. Click Add Domain and add: ${domain}`;
         window.alert(msg);
       }
     });
-  }, [locale]);
+  }, []);
 
   const refreshCommercial = useCallback(async (uid: string) => {
     const state = await fetchMyCommercialState(uid);
@@ -300,6 +317,19 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Active device listens for transfer requests and must approve them explicitly.
+  useEffect(() => {
+    if (!fbUser || deviceState?.status !== 'authorized') {
+      setIncomingTransfer(null);
+      return;
+    }
+    const unsub = subscribePendingDeviceTransfers(fbUser.uid, deviceState.deviceId, (request) => {
+      setTransferRespondError('');
+      setIncomingTransfer(request);
+    });
+    return () => unsub();
+  }, [fbUser, deviceState?.status, deviceState?.deviceId]);
+
   // Instant real-time kick-out when another device takes over or admin revokes session.
   // Super Admin owner stays exempt so multi-device store management never self-locks.
   useEffect(() => {
@@ -331,11 +361,22 @@ export default function App() {
     role === 'qbank_manager' ||
     role === 'support_staff';
 
+  // Only active, unexpired access counts. Firestore rules enforce the same expiry check.
+  const activeSubscriptions = useMemo(
+    () => subscriptions.filter((s) => s.status === 'active' && isAccessWindowOpen(s.expiresAt)),
+    [subscriptions],
+  );
+
   const hasQBankAccess =
     role === 'super_admin' ||
     role === 'platform_admin' ||
     role === 'qbank_manager' ||
-    entitlements.some((e) => e.featureKey === 'question_bank' && e.status === 'active');
+    entitlements.some(
+      (e) =>
+        e.featureKey === 'question_bank' &&
+        e.status === 'active' &&
+        isAccessWindowOpen(e.validUntil),
+    );
 
   // Per-plan access control: each real study plan unlocks strictly via its own dedicated package
   const unlockedPlanIds = useMemo(() => {
@@ -346,7 +387,7 @@ export default function App() {
     if (role === 'platform_admin' || role === 'academic_manager') {
       return allIds;
     }
-    const activeSubs = subscriptions.filter((s) => s.status === 'active');
+    const activeSubs = activeSubscriptions;
     if (activeSubs.some((s) => s.productId === 'prod_planner' || s.productId === 'prod_bundle')) {
       return allIds;
     }
@@ -357,7 +398,7 @@ export default function App() {
       if (pid) ids.add(pid);
     }
     return Array.from(ids);
-  }, [isOwner, ownerPreviewMode, role, availablePlans, subscriptions, products]);
+  }, [isOwner, ownerPreviewMode, role, availablePlans, activeSubscriptions, products]);
 
   // Per-module QBank access control: unlocks strictly via single-module (50 EGP),
   // 3-Module QBank (120 EGP), or Full Finals Bundle (150 EGP) active subscriptions.
@@ -368,7 +409,7 @@ export default function App() {
     if (role === 'platform_admin' || role === 'qbank_manager') {
       return OFFICIAL_QBANK_MODULE_IDS;
     }
-    const activeSubs = subscriptions.filter((s) => s.status === 'active');
+    const activeSubs = activeSubscriptions;
     const ids = new Set<string>();
     for (const sub of activeSubs) {
       const prod = products.find((p) => p.id === sub.productId);
@@ -377,7 +418,7 @@ export default function App() {
       }
     }
     return Array.from(ids);
-  }, [isOwner, ownerPreviewMode, role, subscriptions, products]);
+  }, [isOwner, ownerPreviewMode, role, activeSubscriptions, products]);
 
   const effectiveQBankAccess = isOwner
     ? ownerPreviewMode !== 'student_locked'
@@ -488,9 +529,21 @@ export default function App() {
     }
   };
 
-  const handleConfirmDeviceSwitch = async () => {
+  const handleVerifyAndRequestTransfer = useCallback(async (): Promise<DeviceTransferInfo> => {
+    if (!fbUser) throw new Error('NOT_SIGNED_IN');
+    await reauthenticateWithGoogle();
+    return requestDeviceTransfer(fbUser);
+  }, [fbUser]);
+
+  const handleWatchTransfer = useCallback(
+    (requestId: string, onChange: (status: DeviceTransferStatus) => void) =>
+      subscribeDeviceTransferStatus(requestId, onChange),
+    [],
+  );
+
+  const handleCompleteDeviceSwitch = useCallback(async (requestId: string) => {
     if (!fbUser) return;
-    const newSessionShort = await completeDeviceSwitch(fbUser);
+    const newSessionShort = await completeDeviceSwitch(fbUser, requestId);
     setDeviceState({
       status: 'authorized',
       deviceId: deviceState?.deviceId ?? 'active',
@@ -498,6 +551,20 @@ export default function App() {
       riskLevel: 'low',
     });
     await refreshCommercial(fbUser.uid);
+  }, [fbUser, deviceState?.deviceId, refreshCommercial]);
+
+  const handleRespondTransfer = async (approve: boolean) => {
+    if (!fbUser || !incomingTransfer) return;
+    setTransferRespondBusy(true);
+    setTransferRespondError('');
+    try {
+      await respondToDeviceTransfer(fbUser, incomingTransfer.id, approve);
+      setIncomingTransfer(null);
+    } catch {
+      setTransferRespondError(t.transferRespondError);
+    } finally {
+      setTransferRespondBusy(false);
+    }
   };
 
   const handleSubmitOrder = async (params: {
@@ -543,6 +610,16 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-white dark:bg-[#070d19] text-slate-900 dark:text-slate-100 flex flex-col">
+      {incomingTransfer && fbUser && deviceState?.status === 'authorized' && (
+        <DeviceTransferApprovalModal
+          locale={locale}
+          requesterLabel={incomingTransfer.requesterLabel}
+          busy={transferRespondBusy}
+          error={transferRespondError}
+          onApprove={() => void handleRespondTransfer(true)}
+          onDeny={() => void handleRespondTransfer(false)}
+        />
+      )}
       {/* Crisp 3-Zone Top Bar */}
       <header className="sticky top-0 z-40 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/92 dark:bg-[#070d19]/92 backdrop-blur-md">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 h-[68px] flex items-center justify-between gap-6">
@@ -787,8 +864,9 @@ export default function App() {
               }
               activeDeviceLabel={deviceState.activeDeviceLabel}
               remainingCooldownDays={deviceState.remainingCooldownDays}
-              verificationPreviewCode={deviceState.verificationPreviewCode}
-              onConfirmSwitch={handleConfirmDeviceSwitch}
+              onVerifyAndRequest={handleVerifyAndRequestTransfer}
+              onWatchTransfer={handleWatchTransfer}
+              onCompleteSwitch={handleCompleteDeviceSwitch}
               onSignOut={() => void logOut()}
             />
           ) : view === 'catalog' ? (
@@ -799,7 +877,13 @@ export default function App() {
               unlockedQBankModuleIds={unlockedQBankModuleIds}
               hasQBankAccess={effectiveQBankAccess}
               products={products}
-              entitlements={ownerPreviewMode === 'student_locked' ? [] : entitlements}
+              entitlements={
+                ownerPreviewMode === 'student_locked'
+                  ? []
+                  : entitlements.filter(
+                      (e) => e.status === 'active' && isAccessWindowOpen(e.validUntil),
+                    )
+              }
               subscriptions={ownerPreviewMode === 'student_locked' ? [] : subscriptions}
               initialCheckoutProductId={pendingCheckoutProductId}
               onClearInitialCheckout={() => setPendingCheckoutProductId(null)}
@@ -926,6 +1010,7 @@ export default function App() {
                   actorEmail: fbUser.email ?? '',
                   payment: pay,
                   subscription: sub,
+                  durationDays: products.find((p) => p.id === sub.productId)?.durationDays,
                 }).then(() => undefined)
               }
               onRejectPayment={(pay, sub) =>
