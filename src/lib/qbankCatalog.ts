@@ -652,3 +652,37 @@ export function saveUserBestScore(uid: string, modId: string, pct: number): Reco
   }
   return scores;
 }
+
+export function loadUserBookmarks(uid: string): Record<string, true> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(`sinai_qb_bookmarks_${uid}`);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, true>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function toggleUserBookmark(
+  uid: string,
+  modId: string,
+  questionId: number,
+): Record<string, true> {
+  const current = loadUserBookmarks(uid);
+  const k = buildSrsKey(modId, questionId);
+  const next = { ...current };
+  if (next[k]) {
+    delete next[k];
+  } else {
+    next[k] = true;
+  }
+  try {
+    window.localStorage.setItem(`sinai_qb_bookmarks_${uid}`, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors
+  }
+  return next;
+}
+

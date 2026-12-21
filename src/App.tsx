@@ -1,6 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, getRedirectResult, type User as FirebaseUser } from 'firebase/auth';
-import { Bell, CheckCircle2, Globe, Moon, Sun, UserX, Volume2, VolumeX, X } from 'lucide-react';
+import {
+  Bell,
+  BookOpen,
+  CalendarDays,
+  CheckCircle2,
+  Globe,
+  LayoutGrid,
+  Moon,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sun,
+  UserX,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
 import { auth, logOut, reauthenticateWithGoogle, signInWithGoogle, testConnection } from './lib/firebase.ts';
 import { getCopy } from './lib/i18n.ts';
 import {
@@ -859,7 +874,7 @@ export default function App() {
       deviceState.status === 'session_replaced');
 
   return (
-    <div className="min-h-screen w-full overflow-x-clip bg-white dark:bg-[#070d19] text-slate-900 dark:text-slate-100 flex flex-col">
+    <div className="min-h-screen w-full overflow-x-clip bg-[#faf8f4] dark:bg-[#070d19] text-[#0b2545] dark:text-[#f1efe9] flex flex-col pb-16 md:pb-0">
       {!isOwner && incomingTransfer && fbUser && deviceState?.status === 'authorized' && (
         <DeviceTransferApprovalModal
           locale={locale}
@@ -870,9 +885,9 @@ export default function App() {
           onDeny={() => void handleRespondTransfer(false)}
         />
       )}
-      {/* Crisp 3-Zone Top Bar */}
-      <header className="sticky top-0 z-40 w-full border-b border-slate-200/80 dark:border-slate-800/80 bg-white/92 dark:bg-[#070d19]/92 backdrop-blur-md">
-        <div className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8 h-[64px] sm:h-[68px] flex items-center justify-between gap-2 sm:gap-6">
+      {/* Crisp 3-Zone Top Bar (Compact 56px mobile, 68px desktop) */}
+      <header className="sticky top-0 z-40 w-full border-b border-slate-200/80 dark:border-slate-800/80 bg-[#faf8f4]/92 dark:bg-[#070d19]/92 backdrop-blur-md">
+        <div className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8 h-14 sm:h-[68px] flex items-center justify-between gap-2 sm:gap-6">
           {/* Zone 1: Seamless Brand Mark + Wordmark */}
           <button
             type="button"
@@ -1104,37 +1119,6 @@ export default function App() {
         </div>
       </header>
 
-      {/* Mobile Navigation Strip (Compact) */}
-      <div className="md:hidden w-full border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-3 py-2 flex items-center gap-1 overflow-x-auto">
-        {(
-          [
-            ['catalog', t.navCatalog, true],
-            ['qbank', t.navQBank, true],
-            ['planner', t.navPlanner, true],
-            ['account', t.navSecurity, Boolean(fbUser)],
-            ['admin', t.navAdmin, Boolean(fbUser && showAdminNav)],
-          ] as Array<[View, string, boolean]>
-        )
-          .filter(([, , show]) => show)
-          .map(([v, label]) => (
-            <button
-              key={v}
-              type="button"
-              onClick={() => setView(v)}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 ${
-                view === v
-                  ? 'bg-[#0b2545] dark:bg-[#c88a1e] text-white'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              {label}
-              {v === 'admin' && canReceivePaymentAlerts && livePendingPayments.length > 0
-                ? ` (${livePendingPayments.length})`
-                : ''}
-            </button>
-          ))}
-      </div>
-
       {/* Super Admin Owner Preview Bar (Visible ONLY to the platform owner) */}
       {fbUser && isOwner && (
         <div className="w-full border-b border-[#c88a1e]/30 bg-[#0b2545] text-white">
@@ -1271,6 +1255,8 @@ export default function App() {
             <LandingStorefront
               locale={locale}
               isAuthenticated={Boolean(fbUser)}
+              userUid={fbUser?.uid ?? 'guest'}
+              userDisplayName={profile?.displayName ?? fbUser?.displayName ?? ''}
               unlockedPlanIds={unlockedPlanIds}
               unlockedQBankModuleIds={unlockedQBankModuleIds}
               hasQBankAccess={effectiveQBankAccess}
@@ -1416,17 +1402,17 @@ export default function App() {
                   durationDays: products.find((p) => p.id === sub.productId)?.durationDays,
                 }).then(() => undefined)
               }
-              onApprovePendingAsComplimentary={(pay, sub) =>
-                adminApprovePendingAsComplimentary({
+              onApprovePendingAsComplimentary={async (pay, sub) => {
+                const res = await adminApprovePendingAsComplimentary({
                   actorUid: fbUser.uid,
                   actorEmail: fbUser.email ?? '',
                   payment: pay,
                   subscription: sub,
                   durationDays: products.find((p) => p.id === sub.productId)?.durationDays,
-                }).then(() => {
-                  setPaymentToast((curr) => (curr?.id === pay.id ? null : curr));
-                })
-              }
+                });
+                setPaymentToast((curr) => (curr?.id === pay.id ? null : curr));
+                return res;
+              }}
               onRejectPayment={(pay, sub) =>
                 adminRejectPayment({
                   actorUid: fbUser.uid,
@@ -1473,13 +1459,13 @@ export default function App() {
                 setPaymentToast((curr) => (curr?.userId === targetUser.uid ? null : curr));
                 return res;
               }}
-              onGrantComplimentarySub={async (params) => {
-                await adminGrantComplimentarySubscription({
+              onGrantComplimentarySub={(params) =>
+                adminGrantComplimentarySubscription({
                   actorUid: fbUser.uid,
                   actorEmail: fbUser.email ?? '',
                   ...params,
-                });
-              }}
+                })
+              }
               onResetDevices={(targetUserId, reason) =>
                 adminResetUserDevices({
                   actorUid: fbUser.uid,
@@ -1532,7 +1518,7 @@ export default function App() {
         <div
           role="alert"
           aria-live="assertive"
-          className="fixed bottom-5 end-5 z-50 w-[calc(100vw-2.5rem)] max-w-sm rounded-xl border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 shadow-xl p-4 space-y-3"
+          className="fixed bottom-16 md:bottom-5 end-4 sm:end-5 z-50 w-[calc(100vw-2rem)] max-w-sm rounded-xl border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 shadow-xl p-4 space-y-3"
         >
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-2.5 min-w-0">
@@ -1708,6 +1694,62 @@ export default function App() {
           </div>
         </div>
       </footer>
+
+      {/* Mobile Fixed Thumb-Zone Bottom Tab Bar (Single 56px bar, compliant with 15% sticky cap) */}
+      <nav
+        aria-label={locale === 'ar' ? 'التنقل السريع' : 'Mobile Navigation'}
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-slate-200/90 dark:border-slate-800/90 bg-[#faf8f4]/95 dark:bg-[#070d19]/95 backdrop-blur-md"
+      >
+        <div className="mx-auto flex h-14 max-w-lg items-center justify-around px-1">
+          {(
+            [
+              ['catalog', locale === 'ar' ? 'الباقات' : 'Store', LayoutGrid, true, 0],
+              ['qbank', locale === 'ar' ? 'البنك' : 'QBank', BookOpen, true, 0],
+              ['planner', locale === 'ar' ? 'الخطة' : 'Plan', CalendarDays, true, 0],
+              ['account', locale === 'ar' ? 'حسابي' : 'Account', ShieldCheck, Boolean(fbUser), 0],
+              [
+                'admin',
+                locale === 'ar' ? 'الإدارة' : 'Admin',
+                SlidersHorizontal,
+                Boolean(fbUser && showAdminNav),
+                canReceivePaymentAlerts ? livePendingPayments.length : 0,
+              ],
+            ] as Array<[View, string, React.ComponentType<{ className?: string }>, boolean, number]>
+          )
+            .filter(([, , , show]) => show)
+            .map(([v, label, Icon, , badgeCount]) => {
+              const active = view === v;
+              return (
+                <button
+                  key={v}
+                  type="button"
+                  onClick={() => setView(v)}
+                  className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 py-1.5 min-h-[44px] transition-colors ${
+                    active
+                      ? 'text-[#0b2545] dark:text-[#e2ac49]'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                  }`}
+                >
+                  <span className="relative inline-flex">
+                    <Icon className="h-[19px] w-[19px]" />
+                    {badgeCount > 0 && (
+                      <span className="absolute -top-1 -end-2 min-w-[15px] h-[15px] px-0.5 rounded-full bg-amber-600 text-white text-[9px] font-bold font-mono tabular-nums flex items-center justify-center leading-none">
+                        {badgeCount > 9 ? '9+' : badgeCount}
+                      </span>
+                    )}
+                  </span>
+                  <span
+                    className={`text-[10px] leading-none whitespace-nowrap ${
+                      active ? 'font-bold' : 'font-medium'
+                    }`}
+                  >
+                    {label}
+                  </span>
+                </button>
+              );
+            })}
+        </div>
+      </nav>
     </div>
   );
 }

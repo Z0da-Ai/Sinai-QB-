@@ -3,17 +3,21 @@ import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
+  Bookmark,
   Brain,
   Check,
   CheckCircle2,
   Clock,
   Eye,
+  EyeOff,
   Flame,
+  Grid3X3,
   Layers,
   Lock,
   Play,
   RotateCcw,
   Search,
+  SkipForward,
   Sparkles,
   Star,
   Timer,
@@ -47,8 +51,10 @@ import {
   gradeUserSrs,
   loadOfficialModuleQuestions,
   loadUserBestScores,
+  loadUserBookmarks,
   loadUserSrs,
   saveUserBestScore,
+  toggleUserBookmark,
   type LaplaceTier,
 } from '../lib/qbankCatalog.ts';
 import { WatermarkOverlay } from './WatermarkOverlay.tsx';
@@ -91,6 +97,7 @@ interface QuestionBankWorkspaceProps {
 
 type QBankView = 'home' | 'setup' | 'quiz' | 'result' | 'review';
 type ImportanceFilter = 'all' | 'imp_first' | 'imp_only';
+type SetupPoolMode = 'all' | 'unseen' | 'due' | 'bookmarked';
 
 interface SessionQuestion {
   modId: string;
@@ -175,14 +182,24 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
   const [loadingModule, setLoadingModule] = useState(false);
   const [loadError, setLoadError] = useState('');
 
-  // SRS & Best Scores (per userUid)
+  // SRS, Best Scores & Bookmarks (per userUid)
   const [srsMap, setSrsMap] = useState<Record<string, SrsCardState>>({});
   const [bestScores, setBestScores] = useState<Record<string, number>>({});
+  const [bookmarksMap, setBookmarksMap] = useState<Record<string, true>>({});
 
   useEffect(() => {
     setSrsMap(loadUserSrs(userUid));
     setBestScores(loadUserBestScores(userUid));
+    setBookmarksMap(loadUserBookmarks(userUid));
   }, [userUid]);
+
+  const handleToggleBookmark = useCallback(
+    (modId: string, questionId: number) => {
+      const updated = toggleUserBookmark(userUid, modId, questionId);
+      setBookmarksMap(updated);
+    },
+    [userUid],
+  );
 
   // Reset to home if user switches preview mode to locked and loses access to active module
   useEffect(() => {
@@ -198,6 +215,8 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
   const [questionLimit, setQuestionLimit] = useState<number>(20);
   const [shuffleOn, setShuffleOn] = useState<boolean>(true);
   const [mcqOnly, setMcqOnly] = useState<boolean>(false);
+  const [ospeOnly, setOspeOnly] = useState<boolean>(false);
+  const [setupPoolMode, setSetupPoolMode] = useState<SetupPoolMode>('all');
   const [impFilter, setImpFilter] = useState<ImportanceFilter>('all');
   const [activeRecallOn, setActiveRecallOn] = useState<boolean>(false);
   const [timedModeOn, setTimedModeOn] = useState<boolean>(false);
@@ -214,12 +233,16 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const [isDailyReviewSession, setIsDailyReviewSession] = useState(false);
   const [activeCloudAttemptId, setActiveCloudAttemptId] = useState<string | null>(null);
+  const [showQuestionMap, setShowQuestionMap] = useState(false);
 
   // Review mode state
   const [reviewSearch, setReviewSearch] = useState('');
   const [reviewSection, setReviewSection] = useState('ALL');
   const [reviewTypeFilter, setReviewTypeFilter] = useState<'all' | 'mcq' | 'meq'>('all');
   const [reviewHighYieldOnly, setReviewHighYieldOnly] = useState(false);
+  const [reviewBookmarksOnly, setReviewBookmarksOnly] = useState(false);
+  const [hideAnswersInStudy, setHideAnswersInStudy] = useState(false);
+  const [revealedStudyIds, setRevealedStudyIds] = useState<Set<number>>(new Set());
   const [reviewLaplaceTier, setReviewLaplaceTier] = useState<'all' | LaplaceTier>('all');
   const [showLaplacePanel, setShowLaplacePanel] = useState(true);
   const [reviewVisibleCount, setReviewVisibleCount] = useState(40);
@@ -319,14 +342,41 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
     return Array.from(counts.entries());
   }, [loadedQuestions]);
 
+  const modulePoolCounts = useMemo(() => {
+    if (!activeMod) return { all: 0, unseen: 0, due: 0, bookmarked: 0, hasOspe: false };
+    const now = Date.now();
+    let unseen = 0;
+    let due = 0;
+    let bookmarked = 0;
+    let hasOspe = false;
+    for (const q of loadedQuestions) {
+      const k = buildSrsKey(activeMod.id, q.id);
+      const card = srsMap[k];
+      if (!card) unseen += 1;
+      else if (card.due <= now || card.l > 0) due += 1;
+      if (bookmarksMap[k]) bookmarked += 1;
+      if (q.ospe || q.img) hasOspe = true;
+    }
+    return { all: loadedQuestions.length, unseen, due, bookmarked, hasOspe };
+  }, [activeMod, loadedQuestions, srsMap, bookmarksMap]);
+
   // Filtered setup pool
   const setupFilteredPool = useMemo(() => {
     if (!activeMod) return [];
+    const now = Date.now();
     let list = loadedQuestions.filter((q) => {
       const sec = q.sec || 'عام';
       if (selectedSections.size > 0 && !selectedSections.has(sec)) return false;
       if (mcqOnly && q.type !== 'mcq') return false;
+      if (ospeOnly && !q.ospe && !q.img) return false;
       if (impFilter === 'imp_only' && getQuestionImportance(activeMod.id, q) < 3) return false;
+      if (setupPoolMode !== 'all') {
+        const k = buildSrsKey(activeMod.id, q.id);
+        const card = srsMap[k];
+        if (setupPoolMode === 'unseen' && card) return false;
+        if (setupPoolMode === 'due' && (!card || (card.due > now && card.l === 0))) return false;
+        if (setupPoolMode === 'bookmarked' && !bookmarksMap[k]) return false;
+      }
       return true;
     });
     if (impFilter === 'imp_first') {
@@ -335,7 +385,17 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
       );
     }
     return list;
-  }, [activeMod, loadedQuestions, selectedSections, mcqOnly, impFilter]);
+  }, [
+    activeMod,
+    loadedQuestions,
+    selectedSections,
+    mcqOnly,
+    ospeOnly,
+    impFilter,
+    setupPoolMode,
+    srsMap,
+    bookmarksMap,
+  ]);
 
   const openModule = async (mod: OfficialQBankModuleMeta, targetView: 'setup' | 'review') => {
     if (!mod.isAvailable || !unlockedModuleIds.includes(mod.id)) return;
@@ -350,10 +410,15 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
       setQuestionLimit(20);
       setImpFilter(getModuleLaplaceInfo(mod.id) ? 'imp_first' : 'all');
       setMcqOnly(false);
+      setOspeOnly(false);
+      setSetupPoolMode('all');
       setReviewSection('ALL');
       setReviewSearch('');
       setReviewTypeFilter('all');
       setReviewHighYieldOnly(false);
+      setReviewBookmarksOnly(false);
+      setHideAnswersInStudy(false);
+      setRevealedStudyIds(new Set());
       setReviewLaplaceTier('all');
       setReviewVisibleCount(40);
       setView(targetView);
@@ -390,6 +455,7 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
     setIsDailyReviewSession(params.dailyReview);
     setSecondsLeft(params.timed ? params.items.length * 60 : null);
     setActiveCloudAttemptId(null);
+    setShowQuestionMap(false);
     setView('quiz');
 
     if (canRecordCloudAttempt && userUid !== 'guest') {
@@ -598,24 +664,32 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
     [currentItem, currentAnswer, userUid, locale, currentIdx],
   );
 
-  const goToNextQuestion = useCallback(() => {
-    if (currentIdx + 1 < sessionItems.length) {
-      setCurrentIdx((i) => i + 1);
+  const jumpToQuestion = useCallback(
+    (targetIdx: number) => {
+      if (targetIdx < 0 || targetIdx >= sessionItems.length) return;
+      setCurrentIdx(targetIdx);
       setRecallRevealed(false);
       setRecallDraft('');
       setMeqRevealed(false);
+    },
+    [sessionItems.length],
+  );
+
+  const goToNextQuestion = useCallback(() => {
+    if (currentIdx + 1 < sessionItems.length) {
+      jumpToQuestion(currentIdx + 1);
     } else {
       void finishSession(answersMap);
     }
-  }, [currentIdx, sessionItems.length, finishSession, answersMap]);
+  }, [currentIdx, sessionItems.length, jumpToQuestion, finishSession, answersMap]);
 
-  // Keyboard shortcuts during Quiz (1-9 for options, Enter for Next)
+  // Keyboard shortcuts during Quiz (1-9 or A-D for options, Enter or N for Next)
   useEffect(() => {
     if (view !== 'quiz' || !currentItem) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT')) return;
-      if (e.key === 'Enter' && currentAnswer) {
+      if ((e.key === 'Enter' || e.key.toLowerCase() === 'n') && currentAnswer) {
         e.preventDefault();
         goToNextQuestion();
         return;
@@ -630,6 +704,13 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
         if (!Number.isNaN(num) && num >= 1 && num <= currentItem.q.o.length) {
           e.preventDefault();
           handleAnswerMcq(currentItem.q.o[num - 1].l);
+          return;
+        }
+        const upper = e.key.toUpperCase();
+        const matchOpt = currentItem.q.o.find((opt) => opt.l.toUpperCase() === upper);
+        if (matchOpt) {
+          e.preventDefault();
+          handleAnswerMcq(matchOpt.l);
         }
       }
     };
@@ -688,6 +769,7 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
       if (reviewSection !== 'ALL' && (q.sec || 'عام') !== reviewSection) return false;
       if (reviewTypeFilter !== 'all' && q.type !== reviewTypeFilter) return false;
       if (reviewHighYieldOnly && getQuestionImportance(activeMod.id, q) < 3) return false;
+      if (reviewBookmarksOnly && !bookmarksMap[buildSrsKey(activeMod.id, q.id)]) return false;
       if (activeLaplaceInfo && reviewLaplaceTier !== 'all') {
         const lt = getQuestionLaplaceTopic(activeMod.id, q);
         if (!lt || lt.tier !== reviewLaplaceTier) return false;
@@ -706,7 +788,18 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
       }
       return true;
     });
-  }, [activeMod, activeLaplaceInfo, loadedQuestions, reviewSection, reviewTypeFilter, reviewHighYieldOnly, reviewLaplaceTier, reviewSearch]);
+  }, [
+    activeMod,
+    activeLaplaceInfo,
+    loadedQuestions,
+    reviewSection,
+    reviewTypeFilter,
+    reviewHighYieldOnly,
+    reviewBookmarksOnly,
+    bookmarksMap,
+    reviewLaplaceTier,
+    reviewSearch,
+  ]);
 
   const formatTimer = (sec: number) => {
     const m = Math.floor(sec / 60);
@@ -866,7 +959,7 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
             return (
               <div
                 key={mod.id}
-                className="flex flex-col justify-between rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 transition-colors"
+                className="flex flex-col justify-between rounded-2xl border border-slate-200 dark:border-slate-800 bg-[#fffdf9] dark:bg-[#0d1729] p-6 transition-colors"
               >
                 <div className="space-y-3.5">
                   {/* Top Row: Code + Status */}
@@ -917,35 +1010,64 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
                     )}
                   </div>
 
-                  {/* Sections preview OR SRS Mastery */}
-                  {mod.isAvailable && isUnlocked ? (
-                    <div className="space-y-1.5 pt-2">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-slate-500 dark:text-slate-400">
-                          {isAr ? 'نسبة الإتقان (SRS)' : 'SRS Mastery'}
-                        </span>
-                        <span className="font-mono font-bold text-[#0b2545] dark:text-white tabular-nums">
-                          {srsStats.mastered}/{mod.totalCount} ({masteredPct}%)
-                        </span>
-                      </div>
-                      <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                        <div
-                          className="h-full rounded-full bg-emerald-500 transition-all"
-                          style={{ width: `${Math.min(100, masteredPct)}%` }}
-                        />
-                      </div>
-                      <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-                        <span>
-                          {isAr ? `مستحق: ${srsStats.due}` : `Due: ${srsStats.due}`}
-                        </span>
-                        {best !== undefined && (
-                          <span className="font-semibold text-[#c2841a] dark:text-[#e2ac49]">
-                            {isAr ? `أعلى نتيجة: ${best}%` : `Best: ${best}%`}
+                  {/* Sections preview OR SRS Mastery with Circular Mastery Ring */}
+                  {mod.isAvailable && isUnlocked ? (() => {
+                    const ringRadius = 17;
+                    const ringCirc = 2 * Math.PI * ringRadius;
+                    const dashOffset = ringCirc - (Math.min(100, masteredPct) / 100) * ringCirc;
+                    return (
+                      <div className="pt-2 flex items-center gap-3.5">
+                        <div className="relative h-11 w-11 shrink-0 flex items-center justify-center">
+                          <svg className="h-11 w-11 -rotate-90" viewBox="0 0 44 44" aria-hidden="true">
+                            <circle
+                              cx="22"
+                              cy="22"
+                              r={ringRadius}
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="3.5"
+                              className="text-slate-100 dark:text-slate-800"
+                            />
+                            <circle
+                              cx="22"
+                              cy="22"
+                              r={ringRadius}
+                              fill="none"
+                              stroke="#10b981"
+                              strokeWidth="3.5"
+                              strokeLinecap="round"
+                              strokeDasharray={ringCirc}
+                              strokeDashoffset={dashOffset}
+                            />
+                          </svg>
+                          <span className="absolute font-mono text-[10px] font-extrabold text-[#0b2545] dark:text-white tabular-nums">
+                            {masteredPct}%
                           </span>
-                        )}
+                        </div>
+
+                        <div className="flex-1 min-w-0 space-y-1">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="text-slate-500 dark:text-slate-400">
+                              {isAr ? 'إتقان الموديول' : 'SRS Mastery'}
+                            </span>
+                            <span className="font-mono font-bold text-[#0b2545] dark:text-white tabular-nums">
+                              {srsStats.mastered}/{mod.totalCount}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                            <span>
+                              {isAr ? `مستحق: ${srsStats.due}` : `Due: ${srsStats.due}`}
+                            </span>
+                            {best !== undefined && (
+                              <span className="font-semibold text-[#c2841a] dark:text-[#e2ac49]">
+                                {isAr ? `أعلى نتيجة: ${best}%` : `Best: ${best}%`}
+                              </span>
+                            )}
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  ) : (
+                    );
+                  })() : (
                     <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed pt-1 line-clamp-2">
                       {mod.previewSections.join(' · ')}
                     </p>
@@ -1465,6 +1587,39 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
             </div>
           </div>
 
+          {/* Student Pool Filter (All / Unseen / Due & Mistakes / Bookmarked) */}
+          <div className="space-y-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <label className="block text-xs font-bold text-[#0b2545] dark:text-slate-200">
+              {isAr ? 'حالة الأسئلة (فلتر التقدم الشخصي)' : 'Question Pool Status'}
+            </label>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {(
+                [
+                  ['all', isAr ? 'كل الأسئلة' : 'All Questions', modulePoolCounts.all],
+                  ['unseen', isAr ? 'جديدة لم تُحل' : 'Unseen Only', modulePoolCounts.unseen],
+                  ['due', isAr ? 'أخطاء ومستحقة' : 'Missed & Due', modulePoolCounts.due],
+                  ['bookmarked', isAr ? 'المحفوظة ⭐' : 'Bookmarked ⭐', modulePoolCounts.bookmarked],
+                ] as Array<[SetupPoolMode, string, number]>
+              ).map(([modeKey, label, count]) => (
+                <button
+                  key={modeKey}
+                  type="button"
+                  onClick={() => setSetupPoolMode(modeKey)}
+                  className={`rounded-lg border py-2 px-2.5 text-xs font-bold transition-colors flex items-center justify-between gap-1.5 ${
+                    setupPoolMode === modeKey
+                      ? 'border-[#0b2545] bg-[#0b2545] text-white dark:border-[#c88a1e] dark:bg-[#c88a1e]'
+                      : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <span className="truncate">{label}</span>
+                  <span className="font-mono text-[11px] opacity-80 tabular-nums shrink-0">
+                    {count}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/* Count + High-Yield Focus Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2 border-t border-slate-100 dark:border-slate-800">
             <div className="space-y-2.5">
@@ -1551,6 +1706,18 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
                 checked: mcqOnly,
                 toggle: () => setMcqOnly((v) => !v),
               },
+              ...(modulePoolCounts.hasOspe
+                ? [
+                    {
+                      label: isAr ? 'شرائح مصوّرة (OSPE/OSBE) فقط' : 'Visual OSPE / OSBE Slides Only',
+                      desc: isAr
+                        ? 'التدرّب على الأسئلة المصحوبة بصور وشرائح عملية فقط'
+                        : 'Focus exclusively on image & practical slide questions',
+                      checked: ospeOnly,
+                      toggle: () => setOspeOnly((v) => !v),
+                    },
+                  ]
+                : []),
               {
                 label: isAr ? 'وضع الاسترجاع النشط (Active Recall)' : 'Active Recall Mode',
                 desc: isAr
@@ -1599,10 +1766,27 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
 
           {/* Start CTAs */}
           <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-100 dark:border-slate-800">
-            <div className="text-xs text-slate-500 dark:text-slate-400">
-              {isAr
-                ? `المتاح حسب الفلتر: ${setupFilteredPool.length} سؤال`
-                : `Matching pool: ${setupFilteredPool.length} questions`}
+            <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+              <span>
+                {isAr
+                  ? `المتاح حسب الفلتر: ${setupFilteredPool.length} سؤال`
+                  : `Matching pool: ${setupFilteredPool.length} questions`}
+              </span>
+              {setupFilteredPool.length === 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedSections(new Set(moduleSections.map(([sec]) => sec)));
+                    setSetupPoolMode('all');
+                    setMcqOnly(false);
+                    setOspeOnly(false);
+                    setImpFilter('all');
+                  }}
+                  className="font-bold text-[#c2841a] dark:text-[#e2ac49] hover:underline"
+                >
+                  {isAr ? 'إعادة ضبط الفلاتر' : 'Reset Filters'}
+                </button>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-2.5">
               <button
@@ -1663,7 +1847,7 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
               </span>
             </div>
 
-            <div className="flex items-center gap-3 font-mono text-xs tabular-nums">
+            <div className="flex items-center gap-2.5 font-mono text-xs tabular-nums">
               {secondsLeft !== null && (
                 <span
                   className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-bold ${
@@ -1676,9 +1860,21 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
                   {formatTimer(secondsLeft)}
                 </span>
               )}
-              <span className="font-bold text-[#0b2545] dark:text-white">
-                {currentIdx + 1} / {sessionItems.length}
-              </span>
+              <button
+                type="button"
+                onClick={() => setShowQuestionMap((v) => !v)}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-bold transition-colors ${
+                  showQuestionMap
+                    ? 'border-[#0b2545] bg-[#0b2545] text-white dark:border-[#c88a1e] dark:bg-[#c88a1e]'
+                    : 'border-slate-200 dark:border-slate-700 text-[#0b2545] dark:text-white hover:bg-slate-50 dark:hover:bg-slate-800'
+                }`}
+                title={isAr ? 'خريطة الأسئلة والتنقل السريع' : 'Question Map'}
+              >
+                <Grid3X3 className="h-3.5 w-3.5" />
+                <span>
+                  {currentIdx + 1} / {sessionItems.length}
+                </span>
+              </button>
               <span className="text-emerald-600 dark:text-emerald-400 font-bold">
                 ✓ {correctSoFar}/{answeredCount}
               </span>
@@ -1691,10 +1887,63 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
               style={{ width: `${progressPct}%` }}
             />
           </div>
+
+          {/* Interactive Question Navigator Drawer */}
+          {showQuestionMap && (
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                <span>
+                  {isAr ? 'اضغط رقم السؤال للانتقال إليه مباشرة:' : 'Tap any question number to jump:'}
+                </span>
+                <span className="font-mono tabular-nums">
+                  {isAr
+                    ? `محلول ${answeredCount} · متبقي ${sessionItems.length - answeredCount}`
+                    : `Answered ${answeredCount} · Remaining ${sessionItems.length - answeredCount}`}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto py-0.5">
+                {sessionItems.map((item, idx) => {
+                  const ans = answersMap[idx];
+                  const isCur = idx === currentIdx;
+                  const isBookmarked = Boolean(bookmarksMap[buildSrsKey(item.modId, item.q.id)]);
+                  let pillCls =
+                    'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300';
+                  if (ans?.correct) {
+                    pillCls =
+                      'border-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300';
+                  } else if (ans && !ans.correct) {
+                    pillCls =
+                      'border-rose-400 bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300';
+                  }
+                  return (
+                    <button
+                      key={`${item.modId}_${item.q.id}_${idx}`}
+                      type="button"
+                      onClick={() => jumpToQuestion(idx)}
+                      className={`relative h-8 min-w-[2rem] px-1.5 rounded-lg border font-mono text-[11px] font-bold tabular-nums transition-colors ${pillCls} ${
+                        isCur ? 'ring-2 ring-[#c88a1e] ring-offset-1 dark:ring-offset-slate-900' : ''
+                      }`}
+                    >
+                      {idx + 1}
+                      {isBookmarked && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute -top-1 -end-1 h-2 w-2 rounded-full bg-[#c88a1e]"
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Question Card with Anti-Piracy Watermark */}
-        <div className="relative overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 space-y-6 select-none">
+        <div
+          key={currentIdx}
+          className="study-card-enter relative overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-[#fffdf9] dark:bg-[#0d1729] p-6 sm:p-8 space-y-6 select-none"
+        >
           <WatermarkOverlay
             displayName={userDisplayName}
             uid={userUid}
@@ -1703,7 +1952,7 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
           />
 
           <div className="relative z-20 space-y-6">
-            {/* Metadata Tags */}
+            {/* Metadata Tags & Bookmark */}
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-2.5 py-1 font-semibold text-slate-700 dark:text-slate-200">
                 {q.sec || 'عام'}
@@ -1735,26 +1984,56 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
                   </span>
                 );
               })()}
-              {q.src && (
-                <span className="text-[11px] text-slate-400 ms-auto">{q.src}</span>
-              )}
+              <div className="ms-auto flex items-center gap-2">
+                {q.src && <span className="text-[11px] text-slate-400">{q.src}</span>}
+                {(() => {
+                  const isBookmarked = Boolean(
+                    bookmarksMap[buildSrsKey(currentItem.modId, q.id)],
+                  );
+                  return (
+                    <button
+                      type="button"
+                      aria-pressed={isBookmarked}
+                      onClick={() => handleToggleBookmark(currentItem.modId, q.id)}
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                        isBookmarked
+                          ? 'border-[#c2841a] bg-[#c2841a]/15 text-[#9a650d] dark:text-[#f0c775]'
+                          : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:text-[#0b2545] dark:hover:text-white'
+                      }`}
+                    >
+                      <Bookmark
+                        className={`h-3.5 w-3.5 ${isBookmarked ? 'fill-current' : ''}`}
+                      />
+                      <span>
+                        {isBookmarked
+                          ? isAr
+                            ? 'محفوظ'
+                            : 'Saved'
+                          : isAr
+                            ? 'حفظ'
+                            : 'Save'}
+                      </span>
+                    </button>
+                  );
+                })()}
+              </div>
             </div>
 
-            {/* OSPE Slide Image (Tap to Zoom) */}
+            {/* OSPE Slide Image (Calibrated Dark Medical Frame + Tap to Zoom) */}
             {q.img && (
               <button
                 type="button"
                 onClick={() => setZoomedImage({ src: q.img!, alt: q.q })}
-                className="group relative block w-full overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-[#c88a1e]"
+                className="group relative block w-full overflow-hidden rounded-xl border border-slate-800 bg-[#060b14] p-2 sm:p-3 focus:outline-none focus:ring-2 focus:ring-[#c88a1e]"
                 aria-label={isAr ? 'تكبير صورة السؤال' : 'Zoom question image'}
               >
                 <img
                   src={q.img}
                   alt={q.q}
-                  className="mx-auto max-h-80 w-full object-contain bg-white dark:bg-slate-950"
+                  className="mx-auto max-h-80 w-full rounded-lg object-contain"
                 />
-                <span className="inline-flex items-center gap-1 rounded-lg bg-slate-900/75 px-2.5 py-1 text-[11px] font-semibold text-white absolute bottom-2 end-2 opacity-90 group-hover:opacity-100 transition-opacity">
-                  <ZoomIn className="h-3.5 w-3.5" />
+                <span className="inline-flex items-center gap-1 rounded-lg bg-slate-900/90 border border-white/15 px-2.5 py-1 text-[11px] font-semibold text-white absolute bottom-3 end-3 opacity-95 group-hover:opacity-100 transition-opacity">
+                  <ZoomIn className="h-3.5 w-3.5 text-[#f0c775]" />
                   {isAr ? 'اضغط للتكبير' : 'Tap to zoom'}
                 </span>
               </button>
@@ -1970,16 +2249,11 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
             )}
 
             {/* Footer Navigation */}
-            <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+            <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
               <button
                 type="button"
                 disabled={currentIdx === 0}
-                onClick={() => {
-                  setCurrentIdx((i) => Math.max(0, i - 1));
-                  setRecallRevealed(false);
-                  setRecallDraft('');
-                  setMeqRevealed(false);
-                }}
+                onClick={() => jumpToQuestion(currentIdx - 1)}
                 className="rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2.5 text-xs font-bold text-slate-600 dark:text-slate-300 disabled:opacity-40 hover:bg-slate-50 dark:hover:bg-slate-800"
               >
                 {t.prevQuestion}
@@ -2003,13 +2277,25 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
                   <DirArrow className="h-4 w-4" />
                 </button>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => void finishSession(answersMap)}
-                  className="text-xs font-semibold text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-                >
-                  {isAr ? 'إنهاء الجلسة الآن' : 'Finish Early'}
-                </button>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => void finishSession(answersMap)}
+                    className="text-xs font-semibold text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                  >
+                    {isAr ? 'إنهاء الجلسة الآن' : 'Finish Early'}
+                  </button>
+                  {currentIdx + 1 < sessionItems.length && (
+                    <button
+                      type="button"
+                      onClick={() => jumpToQuestion(currentIdx + 1)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 px-4 py-2.5 text-xs font-bold text-[#0b2545] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                    >
+                      <SkipForward className="h-3.5 w-3.5" />
+                      <span>{isAr ? 'تخطي' : 'Skip'}</span>
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           </div>
@@ -2274,7 +2560,47 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
                   : `Showing ${visibleItems.length} of ${reviewFiltered.length} matching questions`}
               </p>
             </div>
-          </div>
+            <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReviewBookmarksOnly((v) => !v);
+                    setReviewVisibleCount(40);
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
+                    reviewBookmarksOnly
+                      ? 'border-[#c2841a] bg-[#c2841a] text-white'
+                      : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <Bookmark className={`h-3.5 w-3.5 ${reviewBookmarksOnly ? 'fill-current' : ''}`} />
+                  <span>{isAr ? 'المحفوظة فقط' : 'Saved Only'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHideAnswersInStudy((v) => !v);
+                    setRevealedStudyIds(new Set());
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
+                    hideAnswersInStudy
+                      ? 'border-[#0b2545] bg-[#0b2545] text-white dark:border-[#c88a1e] dark:bg-[#c88a1e]'
+                      : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  {hideAnswersInStudy ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                  <span>
+                    {hideAnswersInStudy
+                      ? isAr
+                        ? 'وضع الاختبار الذاتي (الحلول مخفية)'
+                        : 'Self-Test: Answers Hidden'
+                      : isAr
+                        ? 'إخفاء الحلول للمذاكرة'
+                        : 'Hide Answers (Self-Test)'}
+                  </span>
+                </button>
+              </div>
+            </div>
 
           <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
             <div className="md:col-span-5 relative">
@@ -2376,12 +2702,36 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
             sessionShortId={sessionShortId}
           />
           <div className="relative z-20 space-y-4">
+            {visibleItems.length === 0 && (
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-[#fffdf9] dark:bg-[#0d1729] p-10 text-center space-y-3">
+                <p className="text-sm font-bold text-[#0b2545] dark:text-white">
+                  {isAr ? 'لا توجد أسئلة مطابقة لهذا البحث أو الفلتر.' : 'No questions match your current filters.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReviewSearch('');
+                    setReviewSection('ALL');
+                    setReviewTypeFilter('all');
+                    setReviewHighYieldOnly(false);
+                    setReviewBookmarksOnly(false);
+                    setReviewLaplaceTier('all');
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0b2545] dark:bg-[#c88a1e] px-4 py-2 text-xs font-bold text-white"
+                >
+                  {isAr ? 'عرض كل الأسئلة' : 'Clear Filters'}
+                </button>
+              </div>
+            )}
+
             {visibleItems.map((q) => {
               const imp = getQuestionImportance(activeMod.id, q);
+              const isBookmarked = Boolean(bookmarksMap[buildSrsKey(activeMod.id, q.id)]);
+              const showAnswer = !hideAnswersInStudy || revealedStudyIds.has(q.id);
               return (
                 <div
                   key={q.id}
-                  className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3"
+                  className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-[#fffdf9] dark:bg-[#0d1729] p-5 space-y-3"
                 >
                   <div className="flex flex-wrap items-center gap-2 text-xs">
                     <span className="font-mono text-slate-400">#{q.id}</span>
@@ -2409,22 +2759,35 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
                         </span>
                       );
                     })()}
+                    <button
+                      type="button"
+                      aria-pressed={isBookmarked}
+                      onClick={() => handleToggleBookmark(activeMod.id, q.id)}
+                      className={`ms-auto inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-bold transition-colors ${
+                        isBookmarked
+                          ? 'border-[#c2841a] bg-[#c2841a]/15 text-[#9a650d] dark:text-[#f0c775]'
+                          : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:text-[#0b2545] dark:hover:text-white'
+                      }`}
+                    >
+                      <Bookmark className={`h-3 w-3 ${isBookmarked ? 'fill-current' : ''}`} />
+                      <span>{isBookmarked ? (isAr ? 'محفوظ' : 'Saved') : (isAr ? 'حفظ' : 'Save')}</span>
+                    </button>
                   </div>
 
                   {q.img && (
                     <button
                       type="button"
                       onClick={() => setZoomedImage({ src: q.img!, alt: q.q })}
-                      className="group relative block w-full overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                      className="group relative block w-full overflow-hidden rounded-xl border border-slate-800 bg-[#060b14] p-2 focus:outline-none focus:ring-2 focus:ring-[#c88a1e]"
                     >
                       <img
                         src={q.img}
                         alt={q.q}
                         loading="lazy"
-                        className="mx-auto max-h-64 w-full object-contain"
+                        className="mx-auto max-h-64 w-full rounded-lg object-contain"
                       />
-                      <span className="inline-flex items-center gap-1 rounded-lg bg-slate-900/75 px-2 py-0.5 text-[11px] font-semibold text-white absolute bottom-2 end-2 opacity-90 group-hover:opacity-100 transition-opacity">
-                        <ZoomIn className="h-3 w-3" />
+                      <span className="inline-flex items-center gap-1 rounded-lg bg-slate-900/90 border border-white/15 px-2 py-0.5 text-[11px] font-semibold text-white absolute bottom-3 end-3 opacity-95 group-hover:opacity-100 transition-opacity">
+                        <ZoomIn className="h-3 w-3 text-[#f0c775]" />
                         {isAr ? 'تكبير' : 'Zoom'}
                       </span>
                     </button>
@@ -2441,11 +2804,18 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
                     <div className="space-y-2">
                       <div dir="ltr" className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         {(q.o || []).map((opt) => {
-                          const isAns = opt.l.toUpperCase() === (q.a || '').toUpperCase();
+                          const isAns = showAnswer && opt.l.toUpperCase() === (q.a || '').toUpperCase();
                           return (
                             <div
                               key={opt.l}
-                              className={`rounded-lg border px-3 py-2 text-xs text-left ${
+                              onClick={() => {
+                                if (!showAnswer) {
+                                  setRevealedStudyIds((prev) => new Set(prev).add(q.id));
+                                }
+                              }}
+                              className={`rounded-lg border px-3 py-2 text-xs text-left transition-colors ${
+                                !showAnswer ? 'cursor-pointer hover:border-[#0b2545] dark:hover:border-[#c88a1e]' : ''
+                              } ${
                                 isAns
                                   ? 'border-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 font-bold text-emerald-900 dark:text-emerald-200'
                                   : 'border-slate-100 dark:border-slate-800 text-slate-600 dark:text-slate-400'
@@ -2457,15 +2827,35 @@ export const QuestionBankWorkspace: React.FC<QuestionBankWorkspaceProps> = ({
                           );
                         })}
                       </div>
-                      {q.e && (
-                        <div className="rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 px-3.5 py-2.5 text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-                          <span className="font-bold text-[#0b2545] dark:text-[#e2ac49] me-1">
-                            {isAr ? 'الشرح:' : 'Rationale:'}
-                          </span>
-                          {q.e}
-                        </div>
+                      {!showAnswer ? (
+                        <button
+                          type="button"
+                          onClick={() => setRevealedStudyIds((prev) => new Set(prev).add(q.id))}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-bold text-[#0b2545] dark:text-[#f0c775] hover:bg-slate-50 dark:hover:bg-slate-800"
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                          <span>{isAr ? 'إظهار الحل والشرح' : 'Reveal Answer & Rationale'}</span>
+                        </button>
+                      ) : (
+                        q.e && (
+                          <div className="rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 px-3.5 py-2.5 text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                            <span className="font-bold text-[#0b2545] dark:text-[#e2ac49] me-1">
+                              {isAr ? 'الشرح:' : 'Rationale:'}
+                            </span>
+                            {q.e}
+                          </div>
+                        )
                       )}
                     </div>
+                  ) : !showAnswer ? (
+                    <button
+                      type="button"
+                      onClick={() => setRevealedStudyIds((prev) => new Set(prev).add(q.id))}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-bold text-[#0b2545] dark:text-[#f0c775] hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      <span>{isAr ? 'إظهار نموذج الإجابة' : 'Reveal Model Answer'}</span>
+                    </button>
                   ) : (
                     <div
                       dir="ltr"

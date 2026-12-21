@@ -93,7 +93,10 @@ interface AdminConsoleProps {
     isActive: boolean;
   }) => Promise<void>;
   onApprovePayment: (payment: PaymentDoc, sub: SubscriptionDoc) => Promise<void>;
-  onApprovePendingAsComplimentary: (payment: PaymentDoc, sub: SubscriptionDoc) => Promise<void>;
+  onApprovePendingAsComplimentary: (
+    payment: PaymentDoc,
+    sub: SubscriptionDoc,
+  ) => Promise<{ subscriptionId: string; refundedAmountEgp: number }>;
   onRejectPayment: (payment: PaymentDoc, sub: SubscriptionDoc) => Promise<void>;
   onRevokeSub: (sub: SubscriptionDoc, reason: string) => Promise<void>;
   onSetFeatureAccess: (
@@ -108,10 +111,12 @@ interface AdminConsoleProps {
   onDeleteAccount: (targetUser: UserProfile) => Promise<{ removedAmountEgp: number }>;
   onGrantComplimentarySub: (params: {
     targetUser: { uid: string; email: string; displayName: string };
-    product: Product;
+    product?: Product;
+    products?: Product[];
     durationDays: number;
     note?: string;
-  }) => Promise<void>;
+    refundPriorPayments?: boolean;
+  }) => Promise<{ subscriptionIds: string[]; refundedAmountEgp: number }>;
   onResetDevices: (targetUserId: string, reason: string) => Promise<void>;
   onResolveEvent: (eventId: string) => Promise<void>;
   onSavePolicy: (policy: Omit<SecurityPolicy, 'updatedBy' | 'updatedAt'>) => Promise<void>;
@@ -234,8 +239,9 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const [confirmSubRevokeId, setConfirmSubRevokeId] = useState<string | null>(null);
   const [freeGrantRow, setFreeGrantRow] = useState<{
     uid: string;
-    productId: string;
+    productIds: string[];
     durationDays: number;
+    refundPrior: boolean;
   } | null>(null);
 
   useEffect(() => {
@@ -368,12 +374,15 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     return list;
   }, [users, accountSearch]);
 
-  const runAction = async (fn: () => Promise<void>, successText: string) => {
+  const runAction = async (fn: () => Promise<string | void>, successText: string) => {
     setBusy(true);
     setFeedback(null);
     try {
-      await fn();
-      setFeedback({ kind: 'ok', text: successText });
+      const customMessage = await fn();
+      setFeedback({
+        kind: 'ok',
+        text: typeof customMessage === 'string' && customMessage ? customMessage : successText,
+      });
       await onRefresh();
     } catch (error) {
       setFeedback({
@@ -984,9 +993,9 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                                               ? null
                                               : {
                                                   uid: u.uid,
-                                                  productId:
-                                                    products[0]?.id ?? 'prod_bundle_y2_s1_finals',
-                                                  durationDays: products[0]?.durationDays ?? 180,
+                                                  productIds: [],
+                                                  durationDays: 180,
+                                                  refundPrior: true,
                                                 },
                                           )
                                         }
@@ -1052,91 +1061,169 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                           </tr>
                           {isFreeGrantOpen && freeGrantRow && (
                             <tr className="bg-sky-50/60 dark:bg-sky-950/20">
-                              <td colSpan={canBilling ? 5 : 4} className="px-4 py-3">
-                                <div className="flex flex-wrap items-end gap-3">
-                                  <div className="min-w-[200px] flex-1">
-                                    <p className="text-[11px] font-semibold text-sky-900 dark:text-sky-200 mb-1">
-                                      {locale === 'ar'
-                                        ? `تفعيل مجاني لـ ${u.displayName} (0 ج.م · لا يُحتسب في الأرباح)`
-                                        : `Free 0 EGP friend access for ${u.displayName} (never counted in revenue)`}
-                                    </p>
-                                    <select
-                                      value={freeGrantRow.productId}
-                                      onChange={(e) => {
-                                        const pid = e.target.value;
-                                        const matched = products.find((p) => p.id === pid);
-                                        setFreeGrantRow({
-                                          uid: u.uid,
-                                          productId: pid,
-                                          durationDays: matched?.durationDays ?? freeGrantRow.durationDays,
-                                        });
-                                      }}
-                                      className="w-full rounded-lg border border-sky-200 dark:border-sky-800 bg-white dark:bg-slate-950 px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100"
-                                    >
-                                      {products.map((p) => (
-                                        <option key={p.id} value={p.id}>
-                                          {locale === 'ar' ? p.nameAr : p.nameEn} (
-                                          {locale === 'ar' ? 'مجاني 0 ج.م' : '0 EGP free'})
-                                        </option>
-                                      ))}
-                                    </select>
+                              <td colSpan={canBilling ? 5 : 4} className="px-4 py-3.5">
+                                <div className="space-y-3">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div>
+                                      <p className="text-xs font-semibold text-sky-900 dark:text-sky-200">
+                                        {locale === 'ar'
+                                          ? `تفعيل مجاني انتقائي لـ ${u.displayName} (0 ج.م · حدد العناصر المطلوبة فقط)`
+                                          : `Selective 0 EGP free access for ${u.displayName} (pick specific items only)`}
+                                      </p>
+                                      <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                                        {locale === 'ar'
+                                          ? 'لن يتم فتح أي مادة أو باقة أخرى غير المحددة هنا، ولا يُحتسب أي مبلغ في الأرباح.'
+                                          : 'Only checked items are unlocked for this specific account; zero revenue counted.'}
+                                      </p>
+                                    </div>
+                                    <label className="inline-flex items-center gap-2 text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                                      <span>{locale === 'ar' ? 'المدة (أيام):' : 'Days:'}</span>
+                                      <input
+                                        type="number"
+                                        min={1}
+                                        max={3650}
+                                        value={freeGrantRow.durationDays}
+                                        onChange={(e) =>
+                                          setFreeGrantRow({
+                                            ...freeGrantRow,
+                                            durationDays: Number(e.target.value),
+                                          })
+                                        }
+                                        className="w-20 rounded-lg border border-sky-200 dark:border-sky-800 bg-white dark:bg-slate-950 px-2.5 py-1 font-mono text-xs tabular-nums text-slate-900 dark:text-slate-100"
+                                      />
+                                    </label>
                                   </div>
-                                  <label className="w-24 space-y-1">
-                                    <span className="block text-[10px] font-medium text-slate-600 dark:text-slate-400">
-                                      {locale === 'ar' ? 'الأيام' : 'Days'}
-                                    </span>
-                                    <input
-                                      type="number"
-                                      min={1}
-                                      max={3650}
-                                      value={freeGrantRow.durationDays}
-                                      onChange={(e) =>
-                                        setFreeGrantRow({
-                                          ...freeGrantRow,
-                                          durationDays: Number(e.target.value),
-                                        })
-                                      }
-                                      className="w-full rounded-lg border border-sky-200 dark:border-sky-800 bg-white dark:bg-slate-950 px-2.5 py-1.5 font-mono text-xs tabular-nums text-slate-900 dark:text-slate-100"
-                                    />
-                                  </label>
-                                  <button
-                                    type="button"
-                                    disabled={busy}
-                                    onClick={() => {
-                                      const prod =
-                                        products.find((p) => p.id === freeGrantRow.productId) ??
-                                        products[0];
-                                      if (!prod) return;
-                                      const days = freeGrantRow.durationDays;
-                                      setFreeGrantRow(null);
-                                      void runAction(
-                                        () =>
-                                          onGrantComplimentarySub({
-                                            targetUser: {
-                                              uid: u.uid,
-                                              email: u.email,
-                                              displayName: u.displayName,
-                                            },
-                                            product: prod,
-                                            durationDays: days,
-                                            note: 'Friend / complimentary 0 EGP',
-                                          }),
-                                        locale === 'ar'
-                                          ? `تم تفعيل "${prod.nameAr}" مجانًا (0 ج.م) لـ ${u.displayName} بدون احتساب أرباح.`
-                                          : `Granted complimentary ${prod.nameEn} (0 EGP) to ${u.email}.`,
-                                      );
-                                    }}
-                                    className="rounded-lg bg-sky-700 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-sky-800 disabled:opacity-50"
-                                  >
-                                    {locale === 'ar' ? 'تأكيد التفعيل المجاني (0 ج.م)' : 'Activate 0 EGP'}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setFreeGrantRow(null)}
-                                    className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs text-slate-600 dark:text-slate-300"
-                                  >
-                                    {t.cancel}
-                                  </button>
+
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                                    {products
+                                      .filter((p) => p.isActive)
+                                      .map((p) => {
+                                        const checked = freeGrantRow.productIds.includes(p.id);
+                                        const scopeHint =
+                                          p.code === 'academic_bundle'
+                                            ? locale === 'ar'
+                                              ? 'خطة + بنك الأسئلة'
+                                              : 'Plan + QBanks'
+                                            : p.code === 'academic_planner'
+                                              ? locale === 'ar'
+                                                ? 'خطة المذاكرة فقط'
+                                                : 'Study Plan only'
+                                              : locale === 'ar'
+                                                ? 'بنك أسئلة فقط'
+                                                : 'QBank only';
+                                        return (
+                                          <label
+                                            key={p.id}
+                                            className={`flex items-start gap-2.5 rounded-lg border px-3 py-2 cursor-pointer transition-colors ${
+                                              checked
+                                                ? 'border-sky-600 bg-white dark:bg-slate-900 shadow-xs'
+                                                : 'border-sky-200/80 dark:border-sky-900/60 bg-white/70 dark:bg-slate-950/60 hover:bg-white dark:hover:bg-slate-900'
+                                            }`}
+                                          >
+                                            <input
+                                              type="checkbox"
+                                              checked={checked}
+                                              onChange={(e) => {
+                                                const nextIds = e.target.checked
+                                                  ? [...freeGrantRow.productIds, p.id]
+                                                  : freeGrantRow.productIds.filter((id) => id !== p.id);
+                                                setFreeGrantRow({
+                                                  ...freeGrantRow,
+                                                  productIds: nextIds,
+                                                });
+                                              }}
+                                              className="mt-0.5 rounded border-slate-300 text-sky-700 focus:ring-sky-600"
+                                            />
+                                            <span className="min-w-0 flex-1">
+                                              <span className="block text-xs font-semibold text-slate-900 dark:text-slate-100 leading-snug">
+                                                {locale === 'ar' ? p.nameAr : p.nameEn}
+                                              </span>
+                                              <span className="block text-[10px] text-slate-500 dark:text-slate-400">
+                                                {scopeHint} · {locale === 'ar' ? 'مجاني 0 ج.م' : '0 EGP'}
+                                              </span>
+                                            </span>
+                                          </label>
+                                        );
+                                      })}
+                                  </div>
+
+                                  {userVerifiedPaid > 0 && (
+                                    <label className="flex items-start gap-2.5 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50/90 dark:bg-amber-950/30 px-3 py-2 text-xs text-amber-900 dark:text-amber-200 cursor-pointer">
+                                      <input
+                                        type="checkbox"
+                                        checked={freeGrantRow.refundPrior}
+                                        onChange={(e) =>
+                                          setFreeGrantRow({
+                                            ...freeGrantRow,
+                                            refundPrior: e.target.checked,
+                                          })
+                                        }
+                                        className="mt-0.5 rounded border-amber-400 text-amber-700 focus:ring-amber-600"
+                                      />
+                                      <span>
+                                        {locale === 'ar'
+                                          ? `استرداد وخصم المبلغ المدفوع سابقًا (${formatEgp(userVerifiedPaid, 'ar')}) من الإيرادات تلقائيًا — لأن الحساب يتحوّل لتفعيل مجاني وسيتم إرجاع فلوسه.`
+                                          : `Refund & deduct previously paid ${formatEgp(userVerifiedPaid, 'en')} from verified revenue (money returned on free conversion).`}
+                                      </span>
+                                    </label>
+                                  )}
+
+                                  <div className="flex flex-wrap items-center justify-end gap-2">
+                                    <button
+                                      type="button"
+                                      disabled={busy || freeGrantRow.productIds.length === 0}
+                                      onClick={() => {
+                                        const selectedProds = products.filter((p) =>
+                                          freeGrantRow.productIds.includes(p.id),
+                                        );
+                                        if (selectedProds.length === 0) return;
+                                        const days = freeGrantRow.durationDays;
+                                        const refundPrior = freeGrantRow.refundPrior;
+                                        setFreeGrantRow(null);
+                                        const names = selectedProds
+                                          .map((p) => (locale === 'ar' ? p.nameAr : p.nameEn))
+                                          .join(' + ');
+                                        void runAction(
+                                          async () => {
+                                            const res = await onGrantComplimentarySub({
+                                              targetUser: {
+                                                uid: u.uid,
+                                                email: u.email,
+                                                displayName: u.displayName,
+                                              },
+                                              products: selectedProds,
+                                              durationDays: days,
+                                              refundPriorPayments: refundPrior,
+                                              note: 'Selective friend / complimentary 0 EGP',
+                                            });
+                                            if (locale === 'ar') {
+                                              return res.refundedAmountEgp > 0
+                                                ? `تم التفعيل المجاني (${names}) لـ ${u.displayName} (0 ج.م) وتم استرداد وخصم ${formatEgp(res.refundedAmountEgp, 'ar')} مدفوعة سابقًا من الإيرادات.`
+                                                : `تم التفعيل المجاني (${names}) لـ ${u.displayName} (0 ج.م) بدون احتساب أي أرباح.`;
+                                            }
+                                            return res.refundedAmountEgp > 0
+                                              ? `Granted free access (${names}) to ${u.email} and refunded ${formatEgp(res.refundedAmountEgp, 'en')} prior paid revenue.`
+                                              : `Granted free access (${names}) to ${u.email} at 0 EGP.`;
+                                          },
+                                          locale === 'ar'
+                                            ? `تم التفعيل المجاني لـ ${u.displayName}.`
+                                            : `Granted free access to ${u.email}.`,
+                                        );
+                                      }}
+                                      className="rounded-lg bg-sky-700 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-sky-800 disabled:opacity-50"
+                                    >
+                                      {locale === 'ar'
+                                        ? `تفعيل المحدد مجانًا (${freeGrantRow.productIds.length})`
+                                        : `Activate selected free (${freeGrantRow.productIds.length})`}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setFreeGrantRow(null)}
+                                      className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs text-slate-600 dark:text-slate-300"
+                                    >
+                                      {t.cancel}
+                                    </button>
+                                  </div>
                                 </div>
                               </td>
                             </tr>

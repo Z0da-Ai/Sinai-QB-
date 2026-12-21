@@ -625,7 +625,7 @@ export const PlannerWorkspace: React.FC<PlannerWorkspaceProps> = ({
                 return (
                   <div
                     key={p.id}
-                    className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 flex flex-col justify-between gap-5 transition-colors hover:border-[#c88a1e]/60"
+                    className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-[#fffdf9] dark:bg-[#0d1729] p-6 flex flex-col justify-between gap-5 transition-colors hover:border-[#c88a1e]/60"
                   >
                     <div className="space-y-3">
                       <div className="flex items-center justify-between gap-2 text-xs">

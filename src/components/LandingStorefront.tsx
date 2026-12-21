@@ -3,13 +3,17 @@ import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
+  Brain,
   Check,
   CheckCircle2,
   ChevronDown,
   Copy,
+  Flame,
   GraduationCap,
+  Play,
   School,
   X,
+  XCircle,
 } from 'lucide-react';
 import type {
   EntitlementDoc,
@@ -22,7 +26,11 @@ import type {
 import { getCopy } from '../lib/i18n.ts';
 import { formatEgp } from '../lib/securityLogic.ts';
 import { getReadableFirestoreError } from '../lib/firebase.ts';
-import { OFFICIAL_QBANK_MODULES } from '../lib/qbankCatalog.ts';
+import {
+  OFFICIAL_QBANK_MODULES,
+  getModuleSrsStats,
+  loadUserSrs,
+} from '../lib/qbankCatalog.ts';
 import { getProductModuleIds, getProductPlanId } from '../services/platformService.ts';
 import {
   PAYMENT_ACCOUNT_NUMBER,
@@ -39,6 +47,8 @@ type TrackFilter = 'all' | 'med_y1' | 'med_y2' | 'prep3';
 interface LandingStorefrontProps {
   locale: Locale;
   isAuthenticated: boolean;
+  userUid?: string;
+  userDisplayName?: string;
   unlockedPlanIds: string[];
   unlockedQBankModuleIds: string[];
   hasQBankAccess?: boolean;
@@ -59,9 +69,80 @@ interface LandingStorefrontProps {
   onOpenQBankYear?: (year: 1 | 2) => void;
 }
 
+interface HeroDemoQuestion {
+  modCode: string;
+  modColor: string;
+  sectionAr: string;
+  sectionEn: string;
+  stem: string;
+  options: Array<{ l: string; t: string }>;
+  correct: string;
+  explanationAr: string;
+  explanationEn: string;
+}
+
+const HERO_DEMO_QUESTIONS: HeroDemoQuestion[] = [
+  {
+    modCode: 'RES',
+    modColor: '#0b2545',
+    sectionAr: 'أناتومي · الجهاز التنفسي',
+    sectionEn: 'Anatomy · Respiratory',
+    stem: 'Which of the following is the most common site for aspirated foreign bodies?',
+    options: [
+      { l: 'A', t: 'Left main bronchus' },
+      { l: 'B', t: 'Right main bronchus' },
+      { l: 'C', t: 'Trachea' },
+      { l: 'D', t: 'Left upper lobe bronchus' },
+    ],
+    correct: 'B',
+    explanationAr:
+      'الشعب الهوائية الرئيسي الأيمن (Right main bronchus) أوسع وأقصر وأكثر رأسية من الأيسر، لذلك الأجسام الغريبة تدخل فيه أكثر.',
+    explanationEn:
+      'The right main bronchus is wider, shorter, and more vertical than the left, making it the most frequent site for aspirated foreign bodies.',
+  },
+  {
+    modCode: 'CVS',
+    modColor: '#b45309',
+    sectionAr: 'امتحان القلب والأوعية',
+    sectionEn: 'Cardiovascular Exam',
+    stem: 'Which coronary artery branch supplies the diaphragmatic surface of the left ventricle?',
+    options: [
+      { l: 'A', t: 'Right marginal' },
+      { l: 'B', t: 'Left marginal' },
+      { l: 'C', t: 'Anterior interventricular' },
+      { l: 'D', t: 'Posterior interventricular' },
+    ],
+    correct: 'D',
+    explanationAr:
+      'الشريان بين البطينين الخلفي (Posterior interventricular / PDA) يمر على السطح الحجابي ويغذي السطح الحجابي للبطينين الأيسر والأيمن والثلث الخلفي من الحاجز.',
+    explanationEn:
+      'The posterior interventricular artery (PDA) runs in the posterior interventricular groove and supplies the diaphragmatic surface of both ventricles.',
+  },
+  {
+    modCode: 'BLL',
+    modColor: '#991b1b',
+    sectionAr: 'فسيولوجيا الدم واللمف',
+    sectionEn: 'Blood & Lymph Physiology',
+    stem: 'Erythrocyte production:',
+    options: [
+      { l: 'A', t: 'occurs in the bone marrow in neonates' },
+      { l: 'B', t: 'is impaired at high altitudes' },
+      { l: 'C', t: 'is stimulated by hyperoxia' },
+      { l: 'D', t: 'is stimulated by erythropoietin released from the liver and spleen' },
+    ],
+    correct: 'A',
+    explanationAr:
+      'عند حديثي الولادة يكون نخاع العظم كله نشطاً في إنتاج كرات الدم الحمراء؛ والإريثروبويتين يُفرز أساساً من الكلى والكبد وليس من الطحال.',
+    explanationEn:
+      'In neonates, active red bone marrow fills nearly all bones; erythropoietin is produced mainly by the kidneys (and liver), not the spleen.',
+  },
+];
+
 export const LandingStorefront: React.FC<LandingStorefrontProps> = ({
   locale,
   isAuthenticated,
+  userUid = 'guest',
+  userDisplayName = '',
   unlockedPlanIds,
   unlockedQBankModuleIds,
   hasQBankAccess = false,
@@ -90,9 +171,12 @@ export const LandingStorefront: React.FC<LandingStorefrontProps> = ({
   const [orderError, setOrderError] = useState('');
   const [copiedAccount, setCopiedAccount] = useState(false);
 
-  // Image resilience
+  // Image resilience & interactive hero demo state
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [focusImgFailed, setFocusImgFailed] = useState(false);
+  const [heroVisualTab, setHeroVisualTab] = useState<'demo' | 'photo'>('demo');
+  const [demoIdx, setDemoIdx] = useState(0);
+  const [demoAnswers, setDemoAnswers] = useState<Record<number, string>>({});
 
   // Catalog filter state (persisted so users return directly to their track)
   const [catalogFilter, setCatalogFilter] = useState<TrackFilter>(() => {
@@ -272,6 +356,33 @@ export const LandingStorefront: React.FC<LandingStorefrontProps> = ({
       modules: list.length,
     };
   }, []);
+
+  // Personal study momentum for signed-in users with active access
+  const studentMomentum = useMemo(() => {
+    if (!isAuthenticated || (unlockedQBankModuleIds.length === 0 && unlockedPlanIds.length === 0)) {
+      return null;
+    }
+    const srsMap = loadUserSrs(userUid);
+    const unlockedMods = OFFICIAL_QBANK_MODULES.filter(
+      (m) => m.isAvailable && unlockedQBankModuleIds.includes(m.id),
+    );
+    let dueCount = 0;
+    let masteredCount = 0;
+    let totalQ = 0;
+    for (const m of unlockedMods) {
+      const st = getModuleSrsStats(srsMap, m.id, m.totalCount);
+      dueCount += st.due;
+      masteredCount += st.mastered;
+      totalQ += m.totalCount;
+    }
+    return {
+      unlockedModulesCount: unlockedMods.length,
+      unlockedPlansCount: unlockedPlanIds.length,
+      dueCount,
+      masteredCount,
+      masteryPct: totalQ > 0 ? Math.round((masteredCount / totalQ) * 100) : 0,
+    };
+  }, [isAuthenticated, userUid, unlockedQBankModuleIds, unlockedPlanIds]);
 
   // Structured product buckets
   const activeProducts = useMemo(() => products.filter((p) => p.isActive), [products]);
@@ -578,16 +689,70 @@ export const LandingStorefront: React.FC<LandingStorefrontProps> = ({
 
   return (
     <div className="w-full overflow-x-clip">
+      {/* Subscribed Student Daily Study Momentum Strip */}
+      {studentMomentum && (
+        <section className="border-b border-slate-200/80 dark:border-slate-800/80 bg-[#0b2545] text-white">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs sm:text-sm">
+              <span className="inline-flex items-center gap-1.5 font-bold text-[#f0c775]">
+                <Flame className="h-4 w-4 shrink-0" />
+                {isAr
+                  ? `لوحة يومك الدراسي${userDisplayName ? ` · ${userDisplayName.split(' ')[0]}` : ''}`
+                  : `Today's Study Hub${userDisplayName ? ` · ${userDisplayName.split(' ')[0]}` : ''}`}
+              </span>
+              <span className="text-white/30" aria-hidden="true">
+                ·
+              </span>
+              {studentMomentum.unlockedModulesCount > 0 && (
+                <span className="font-mono tabular-nums text-slate-200 text-xs">
+                  {isAr
+                    ? `${studentMomentum.unlockedModulesCount} موديول مفتوح · مستحق للمراجعة: ${studentMomentum.dueCount} · إتقان: ${studentMomentum.masteryPct}%`
+                    : `${studentMomentum.unlockedModulesCount} unlocked modules · Due SRS: ${studentMomentum.dueCount} · Mastery: ${studentMomentum.masteryPct}%`}
+                </span>
+              )}
+              {studentMomentum.unlockedPlansCount > 0 && (
+                <span className="font-mono tabular-nums text-slate-300 text-xs">
+                  {isAr
+                    ? `${studentMomentum.unlockedPlansCount} خطة مفعلة`
+                    : `${studentMomentum.unlockedPlansCount} active plan`}
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {studentMomentum.unlockedModulesCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('qbank')}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#c88a1e] hover:bg-[#b07716] px-3.5 py-1.5 text-xs font-bold text-white transition-colors whitespace-nowrap"
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  <span>{isAr ? 'كمّل في بنك الأسئلة' : 'Continue QBank'}</span>
+                </button>
+              )}
+              {studentMomentum.unlockedPlansCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('planner')}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/25 hover:bg-white/10 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors whitespace-nowrap"
+                >
+                  <span>{isAr ? 'افتح خطة النهارده' : "Open Today's Plan"}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* 1. Hero + Immediate 3-Track Orientation */}
-      <section className="relative overflow-hidden bg-white dark:bg-[#070d19] bg-architectural-grid border-b border-slate-200/80 dark:border-slate-800/80">
+      <section className="relative overflow-hidden bg-[#faf8f4] dark:bg-[#070d19] bg-architectural-grid border-b border-slate-200/80 dark:border-slate-800/80">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute -top-32 end-0 h-[440px] w-[440px] rounded-full bg-[#c88a1e]/10 dark:bg-[#c88a1e]/8 blur-3xl"
         />
-        <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-12 pb-12 sm:pt-16 sm:pb-16 lg:pt-20 lg:pb-16 space-y-12">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+        <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-8 pb-12 sm:pt-14 sm:pb-16 lg:pt-16 lg:pb-16 space-y-10 sm:space-y-12">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
             {/* Copy Column */}
-            <div className="lg:col-span-6 space-y-6">
+            <div className="lg:col-span-6 space-y-5 sm:space-y-6">
               <div className="flex items-center gap-3">
                 <span className="h-0.5 w-8 bg-[#c2841a] shrink-0" />
                 <p className="text-xs sm:text-sm font-semibold text-[#c2841a] dark:text-[#e2ac49]">
@@ -626,7 +791,7 @@ export const LandingStorefront: React.FC<LandingStorefrontProps> = ({
                   <button
                     type="button"
                     onClick={onSignIn}
-                    className="inline-flex items-center gap-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-6 py-3.5 text-sm font-semibold text-[#0b2545] dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-[#fffdf9] dark:bg-slate-900 px-6 py-3.5 text-sm font-semibold text-[#0b2545] dark:text-slate-100 hover:bg-white dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
                   >
                     {t.heroCtaSecondary}
                   </button>
@@ -634,7 +799,7 @@ export const LandingStorefront: React.FC<LandingStorefrontProps> = ({
                   <button
                     type="button"
                     onClick={() => onNavigate('qbank')}
-                    className="inline-flex items-center gap-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-6 py-3.5 text-sm font-semibold text-[#0b2545] dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-[#fffdf9] dark:bg-slate-900 px-6 py-3.5 text-sm font-semibold text-[#0b2545] dark:text-slate-100 hover:bg-white dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
                   >
                     {t.navQBank}
                     <DirArrow className="h-4 w-4" />
@@ -643,46 +808,218 @@ export const LandingStorefront: React.FC<LandingStorefrontProps> = ({
               </div>
             </div>
 
-            {/* Hero Visual */}
-            <div className="lg:col-span-6">
-              <div className="aspect-[16/10] lg:aspect-[4/3] w-full rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-[#0b2545] relative">
-                {!heroImgFailed ? (
-                  <>
-                    <img
-                      src={HERO_IMG}
-                      alt={
-                        isAr
-                          ? 'بيئة دراسة حديثة وهادئة لطلاب منصة Sinai QB'
-                          : 'Sunlit modern academic campus atrium'
-                      }
-                      referrerPolicy="no-referrer"
-                      onError={() => setHeroImgFailed(true)}
-                      className="h-full w-full object-cover"
-                    />
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#07192f]/90 via-[#07192f]/40 to-transparent"
-                    />
-                    <div className="absolute inset-x-0 bottom-0 p-5 sm:p-6 text-white flex flex-wrap items-end justify-between gap-2">
-                      <div>
-                        <p className="text-[11px] font-semibold text-[#f0c775]">
-                          {isAr ? 'متاح الآن بالكامل' : 'Available Right Now'}
-                        </p>
-                        <p className="mt-0.5 text-sm sm:text-base font-bold font-mono tabular-nums">
-                          {isAr
-                            ? '3,395 سؤالًا · 98 شريحة مصوّرة · 3 خطط مذاكرة'
-                            : '3,395 Questions · 98 Visual Slides · 3 Study Plans'}
-                        </p>
-                      </div>
-                    </div>
-                  </>
-                ) : (
-                  <div className="h-full w-full flex flex-col items-center justify-center p-10 text-center text-white">
-                    <GraduationCap className="h-12 w-12 text-[#e2ac49] mb-4" />
-                    <p className="text-lg font-bold">Sinai QB</p>
-                  </div>
+            {/* Hero Right Column: Interactive Live 3-Question Demo OR Campus Photo */}
+            <div className="lg:col-span-6 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-800 bg-[#fffdf9] dark:bg-slate-900 p-1">
+                  <button
+                    type="button"
+                    onClick={() => setHeroVisualTab('demo')}
+                    className={`rounded-md px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
+                      heroVisualTab === 'demo'
+                        ? 'bg-[#0b2545] dark:bg-[#c88a1e] text-white'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-[#0b2545] dark:hover:text-white'
+                    }`}
+                  >
+                    {isAr ? 'جرّب 3 أسئلة حقيقية الآن' : 'Try 3 Live Questions'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setHeroVisualTab('photo')}
+                    className={`rounded-md px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
+                      heroVisualTab === 'photo'
+                        ? 'bg-[#0b2545] dark:bg-[#c88a1e] text-white'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-[#0b2545] dark:hover:text-white'
+                    }`}
+                  >
+                    {isAr ? 'نظرة على المنصة' : 'Overview'}
+                  </button>
+                </div>
+                {heroVisualTab === 'demo' && (
+                  <span className="font-mono text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
+                    {demoIdx + 1} / {HERO_DEMO_QUESTIONS.length}
+                  </span>
                 )}
               </div>
+
+              {heroVisualTab === 'demo' ? (() => {
+                const dq = HERO_DEMO_QUESTIONS[demoIdx];
+                const chosen = demoAnswers[demoIdx];
+                const isCorrect = chosen === dq.correct;
+                return (
+                  <div
+                    key={demoIdx}
+                    className="study-card-enter rounded-2xl border border-slate-200 dark:border-slate-800 bg-[#fffdf9] dark:bg-[#0d1729] p-5 sm:p-6 space-y-4 shadow-sm"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800 text-xs">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="font-mono text-[11px] font-extrabold text-white px-2 py-0.5 rounded"
+                          style={{ backgroundColor: dq.modColor }}
+                        >
+                          {dq.modCode}
+                        </span>
+                        <span className="font-semibold text-slate-600 dark:text-slate-300 truncate">
+                          {isAr ? dq.sectionAr : dq.sectionEn}
+                        </span>
+                      </div>
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#c2841a] dark:text-[#e2ac49]">
+                        <Brain className="h-3.5 w-3.5" />
+                        {isAr ? 'تجربة مجانية' : 'Free Sample'}
+                      </span>
+                    </div>
+
+                    <p
+                      dir="ltr"
+                      className="text-sm sm:text-base font-bold text-[#0b2545] dark:text-white leading-relaxed text-left"
+                    >
+                      {dq.stem}
+                    </p>
+
+                    <div dir="ltr" className="space-y-2">
+                      {dq.options.map((opt) => {
+                        const optCorrect = opt.l === dq.correct;
+                        const optPicked = chosen === opt.l;
+                        let cls =
+                          'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950/60 hover:border-[#0b2545] dark:hover:border-[#c88a1e] text-[#0b2545] dark:text-slate-100';
+                        if (chosen) {
+                          if (optCorrect) {
+                            cls =
+                              'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-950 dark:text-emerald-100';
+                          } else if (optPicked) {
+                            cls =
+                              'border-rose-500 bg-rose-50 dark:bg-rose-950/40 text-rose-950 dark:text-rose-100';
+                          } else {
+                            cls =
+                              'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/30 text-slate-400';
+                          }
+                        }
+                        return (
+                          <button
+                            key={opt.l}
+                            type="button"
+                            disabled={Boolean(chosen)}
+                            onClick={() =>
+                              setDemoAnswers((prev) => ({ ...prev, [demoIdx]: opt.l }))
+                            }
+                            className={`w-full rounded-xl border px-3.5 py-2.5 text-left text-xs sm:text-sm font-medium transition-colors flex items-center gap-2.5 min-h-[42px] ${cls}`}
+                          >
+                            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-slate-100 dark:bg-slate-800 font-mono text-[11px] font-extrabold text-[#0b2545] dark:text-slate-200 shrink-0">
+                              {opt.l}
+                            </span>
+                            <span className="flex-1 leading-snug">{opt.t}</span>
+                            {chosen && optCorrect && (
+                              <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                            )}
+                            {chosen && optPicked && !optCorrect && (
+                              <XCircle className="h-4 w-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {chosen && (
+                      <div
+                        className={`rounded-xl border p-3.5 text-xs leading-relaxed space-y-1 ${
+                          isCorrect
+                            ? 'border-emerald-200 dark:border-emerald-900 bg-emerald-50/80 dark:bg-emerald-950/30 text-emerald-950 dark:text-emerald-100'
+                            : 'border-rose-200 dark:border-rose-900 bg-rose-50/80 dark:bg-rose-950/30 text-rose-950 dark:text-rose-100'
+                        }`}
+                      >
+                        <p className="font-bold">
+                          {isCorrect
+                            ? isAr
+                              ? 'إجابة صحيحة — ده أسلوب الشرح العربي داخل البنك:'
+                              : 'Correct! Here is the built-in explanation:'
+                            : isAr
+                              ? `الإجابة الصحيحة هي (${dq.correct}) — الشرح:`
+                              : `Correct option is (${dq.correct}):`}
+                        </p>
+                        <p className="text-slate-800 dark:text-slate-200">
+                          {isAr ? dq.explanationAr : dq.explanationEn}
+                        </p>
+                      </div>
+                    )}
+
+                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-1.5">
+                        {HERO_DEMO_QUESTIONS.map((item, idx) => (
+                          <button
+                            key={item.modCode}
+                            type="button"
+                            onClick={() => setDemoIdx(idx)}
+                            className={`rounded-md px-2.5 py-1 font-mono text-[11px] font-bold transition-colors ${
+                              demoIdx === idx
+                                ? 'bg-[#0b2545] dark:bg-[#c88a1e] text-white'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                            }`}
+                          >
+                            {item.modCode}
+                          </button>
+                        ))}
+                      </div>
+                      {demoIdx < HERO_DEMO_QUESTIONS.length - 1 ? (
+                        <button
+                          type="button"
+                          onClick={() => setDemoIdx((i) => i + 1)}
+                          className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0b2545] dark:text-[#e2ac49] hover:underline underline-offset-4"
+                        >
+                          <span>{isAr ? 'السؤال التالي' : 'Next Sample'}</span>
+                          <DirArrow className="h-3.5 w-3.5" />
+                        </button>
+                      ) : (
+                        <a
+                          href="#catalog"
+                          className="inline-flex items-center gap-1.5 text-xs font-bold text-[#c2841a] dark:text-[#e2ac49] hover:underline underline-offset-4"
+                        >
+                          <span>{isAr ? 'اشترك وافتح 3,475 سؤال' : 'Unlock all 3,475 Q'}</span>
+                          <DirArrow className="h-3.5 w-3.5" />
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                );
+              })() : (
+                <div className="aspect-[16/10] lg:aspect-[4/3] w-full rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-[#0b2545] relative">
+                  {!heroImgFailed ? (
+                    <>
+                      <img
+                        src={HERO_IMG}
+                        alt={
+                          isAr
+                            ? 'بيئة دراسة حديثة وهادئة لطلاب منصة Sinai QB'
+                            : 'Sunlit modern academic campus atrium'
+                        }
+                        referrerPolicy="no-referrer"
+                        onError={() => setHeroImgFailed(true)}
+                        className="h-full w-full object-cover"
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#07192f]/90 via-[#07192f]/40 to-transparent"
+                      />
+                      <div className="absolute inset-x-0 bottom-0 p-5 sm:p-6 text-white flex flex-wrap items-end justify-between gap-2">
+                        <div>
+                          <p className="text-[11px] font-semibold text-[#f0c775]">
+                            {isAr ? 'متاح الآن بالكامل' : 'Available Right Now'}
+                          </p>
+                          <p className="mt-0.5 text-sm sm:text-base font-bold font-mono tabular-nums">
+                            {isAr
+                              ? '3,475 سؤالًا · 98 شريحة مصوّرة · 3 خطط مذاكرة'
+                              : '3,475 Questions · 98 Visual Slides · 3 Study Plans'}
+                          </p>
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="h-full w-full flex flex-col items-center justify-center p-10 text-center text-white">
+                      <GraduationCap className="h-12 w-12 text-[#e2ac49] mb-4" />
+                      <p className="text-lg font-bold">Sinai QB</p>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
@@ -754,7 +1091,7 @@ export const LandingStorefront: React.FC<LandingStorefrontProps> = ({
       {/* 2. Organized By-Track Catalog */}
       <section
         id="catalog"
-        className="bg-[#f6f7f9] dark:bg-[#0b1324] border-b border-slate-200/80 dark:border-slate-800/80 scroll-mt-20"
+        className="bg-[#f2efe7] dark:bg-[#0b1324] border-b border-slate-200/80 dark:border-slate-800/80 scroll-mt-20"
       >
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-14 sm:py-20 space-y-10">
           {/* Header + Clean Track Switcher */}
@@ -771,7 +1108,7 @@ export const LandingStorefront: React.FC<LandingStorefrontProps> = ({
               </p>
             </div>
 
-            <div className="inline-flex flex-wrap items-center rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-1 self-start">
+            <div className="inline-flex flex-wrap items-center rounded-xl border border-slate-200 dark:border-slate-800 bg-[#fffdf9] dark:bg-slate-900 p-1 self-start">
               {(
                 [
                   ['all', isAr ? 'عرض الكل' : 'All Tracks'],
@@ -796,8 +1133,53 @@ export const LandingStorefront: React.FC<LandingStorefrontProps> = ({
             </div>
           </div>
 
+          {/* Crisp Single vs Complete Bundle Comparison Strip */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-[#fffdf9] dark:bg-[#0d1729] p-5 flex items-start justify-between gap-4">
+              <div className="space-y-1">
+                <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                  {isAr ? 'الاشتراك الفردي' : 'Single Module / Plan'}
+                </p>
+                <p className="text-sm font-extrabold text-[#0b2545] dark:text-white">
+                  {isAr
+                    ? 'مثالي لو عايز تركز على مادة واحدة فقط'
+                    : 'Ideal if you only need one subject'}
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {isAr
+                    ? 'يفتح الموديول أو الخطة المختارة فقط بالشرح والتكرار المتباعد.'
+                    : 'Unlocks the selected module or plan only with full SRS & explanations.'}
+                </p>
+              </div>
+              <span className="font-mono text-lg font-extrabold text-[#0b2545] dark:text-white tabular-nums shrink-0">
+                {isAr ? '20–50 ج.م' : '20–50 EGP'}
+              </span>
+            </div>
+
+            <div className="rounded-2xl border border-[#c88a1e]/40 dark:border-[#c88a1e]/40 bg-[#fffdf9] dark:bg-[#0d1729] p-5 flex items-start justify-between gap-4">
+              <div className="space-y-1">
+                <p className="text-xs font-bold text-[#c2841a] dark:text-[#e2ac49]">
+                  {isAr ? 'الباقة الشاملة للترم (الأوفر)' : 'Complete Term Bundle (Best Value)'}
+                </p>
+                <p className="text-sm font-extrabold text-[#0b2545] dark:text-white">
+                  {isAr
+                    ? 'كل موديولات فرقتك + الخطة + شرائح OSPE'
+                    : 'All modules + Study Plan + OSPE slides'}
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {isAr
+                    ? 'توفير مباشر يصل لـ 90 ج.م بدل شراء كل موديول منفرد.'
+                    : 'Save up to 90 EGP compared to buying single modules separately.'}
+                </p>
+              </div>
+              <span className="font-mono text-lg font-extrabold text-[#c2841a] dark:text-[#e2ac49] tabular-nums shrink-0">
+                {isAr ? '150 ج.م' : '150 EGP'}
+              </span>
+            </div>
+          </div>
+
           {activeProducts.length === 0 ? (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center text-sm text-slate-500">
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-[#fffdf9] dark:bg-slate-900 p-8 text-center text-sm text-slate-500">
               {isAr
                 ? 'لا توجد باقات مفعلة حاليًا.'
                 : 'No active packages are published right now.'}
@@ -1011,7 +1393,7 @@ export const LandingStorefront: React.FC<LandingStorefrontProps> = ({
       </section>
 
       {/* 3. Simple 3-Step Workflow + Focus Portrait */}
-      <section className="bg-white dark:bg-[#070d19] border-b border-slate-200/80 dark:border-slate-800/80">
+      <section className="bg-[#faf8f4] dark:bg-[#070d19] border-b border-slate-200/80 dark:border-slate-800/80">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-16 sm:py-20">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-center">
             <div className="lg:col-span-7 space-y-6">
@@ -1094,7 +1476,7 @@ export const LandingStorefront: React.FC<LandingStorefrontProps> = ({
       </section>
 
       {/* 4. Concise FAQ + Final Call-to-Action Band */}
-      <section className="bg-[#f6f7f9] dark:bg-[#0b1324]">
+      <section className="bg-[#f2efe7] dark:bg-[#0b1324]">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-16 sm:py-20 space-y-14">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
             <div className="lg:col-span-4 space-y-2">

@@ -2674,76 +2674,212 @@ export async function adminDeleteAccount(params: {
 }
 
 /**
- * Super Admin-only: Grants a complimentary (0 EGP) active subscription and
- * corresponding active entitlements to any registered user without payment checkout.
+ * Super Admin-only: Grants complimentary (0 EGP) active subscription(s) for
+ * specific chosen product(s)/module(s) and corresponding active entitlements.
+ * When refundPriorPayments is enabled (default), any prior verified payments and
+ * paid subscriptions of that user are refunded and removed from revenue totals.
  */
 export async function adminGrantComplimentarySubscription(params: {
   actorUid: string;
   actorEmail: string;
   targetUser: { uid: string; email: string; displayName: string };
-  product: Product;
+  product?: Product;
+  products?: Product[];
   durationDays: number;
   note?: string;
-}): Promise<string> {
-  const safeDays = Math.max(1, Math.min(3650, Math.round(params.durationDays || params.product.durationDays || 180)));
-  const subId = generateOpaqueId('sub');
-  const now = new Date();
-  const expires = new Date(now.getTime() + safeDays * 86_400_000);
-  const grants = computeEntitlementGrants(params.product.code);
-  const txRef = `OWNER-FREE-${subId.slice(-8).toUpperCase()}`;
+  refundPriorPayments?: boolean;
+}): Promise<{ subscriptionIds: string[]; refundedAmountEgp: number }> {
+  const rawList =
+    params.products && params.products.length > 0
+      ? params.products
+      : params.product
+        ? [params.product]
+        : [];
+  const selectedProducts = Array.from(new Map(rawList.map((p) => [p.id, p])).values());
+  if (selectedProducts.length === 0) {
+    throw new Error('Please select at least one specific plan or module to activate.');
+  }
 
-  const batch = writeBatch(db);
-  batch.set(doc(db, 'subscriptions', subId), {
-    userId: params.targetUser.uid,
-    userEmail: params.targetUser.email.slice(0, 160),
-    userName: (params.targetUser.displayName || params.targetUser.email).slice(0, 120),
-    productId: params.product.id,
-    productCode: params.product.code,
-    priceEgp: 0,
-    status: 'active',
-    paymentStatus: 'paid',
-    transactionRef: txRef,
-    createdAt: serverTimestamp(),
-    activatedAt: Timestamp.fromDate(now),
-    expiresAt: Timestamp.fromDate(expires),
-  });
+  const uid = params.targetUser.uid;
+  const shouldRefundPrior = params.refundPriorPayments !== false;
+  const nowMs = Date.now();
+  const nowTs = Timestamp.fromMillis(nowMs);
+  const selectedIds = new Set(selectedProducts.map((p) => p.id));
 
-  for (const featureKey of grants) {
-    const entId = buildEntitlementId(params.targetUser.uid, featureKey);
-    batch.set(doc(db, 'entitlements', entId), {
-      userId: params.targetUser.uid,
-      subscriptionId: subId,
-      featureKey,
-      status: 'active',
-      validFrom: Timestamp.fromDate(now),
-      validUntil: Timestamp.fromDate(expires),
-      grantedBy: params.actorUid,
-    });
+  const [subSnap, paySnap, entSnap] = await Promise.all([
+    getDocs(query(collection(db, 'subscriptions'), where('userId', '==', uid), limit(100))),
+    getDocs(query(collection(db, 'payments'), where('userId', '==', uid), limit(100))),
+    getDocs(query(collection(db, 'entitlements'), where('userId', '==', uid), limit(20))),
+  ]);
+
+  const ops: BatchOp[] = [];
+  let refundedAmountEgp = 0;
+  const invalidatedSubIds = new Set<string>();
+  const survivingFreeActiveSubs: SubscriptionDoc[] = [];
+
+  if (shouldRefundPrior) {
+    for (const pDoc of paySnap.docs) {
+      const pay = pDoc.data() as Omit<PaymentDoc, 'id'>;
+      if (pay.status === 'verified' || pay.status === 'pending') {
+        const isPending = pay.status === 'pending';
+        if (!isPending) {
+          refundedAmountEgp += Number(pay.amountEgp) || 0;
+        }
+        ops.push((batch) =>
+          batch.update(pDoc.ref, {
+            status: isPending ? 'rejected' : 'refunded',
+            verifiedBy: params.actorUid,
+            verifiedAt: serverTimestamp(),
+          }),
+        );
+        ops.push((batch) =>
+          batch.set(doc(db, 'paymentEvents', generateOpaqueId('evt')), {
+            paymentId: pDoc.id,
+            subscriptionId: pay.subscriptionId,
+            externalEventId: `${pay.externalRef}_free_conv_${nowMs}`,
+            eventType: isPending ? 'payment_rejected' : 'subscription_refunded',
+            actorUid: params.actorUid,
+            createdAt: serverTimestamp(),
+          }),
+        );
+      }
+    }
+  }
+
+  for (const sDoc of subSnap.docs) {
+    const sub = { id: sDoc.id, ...(sDoc.data() as Omit<SubscriptionDoc, 'id'>) };
+    const isPaidOrPending = Number(sub.priceEgp) > 0 || sub.status === 'pending';
+    const isSameFreeDuplicate =
+      Number(sub.priceEgp) === 0 && sub.status === 'active' && selectedIds.has(sub.productId);
+
+    if (shouldRefundPrior && isPaidOrPending && sub.status !== 'refunded' && sub.status !== 'cancelled') {
+      const isPending = sub.status === 'pending' || sub.paymentStatus === 'pending_verification';
+      ops.push((batch) =>
+        batch.update(sDoc.ref, {
+          status: isPending ? 'cancelled' : 'refunded',
+          paymentStatus: isPending ? 'rejected' : 'refunded',
+        }),
+      );
+      invalidatedSubIds.add(sDoc.id);
+    } else if (isSameFreeDuplicate) {
+      ops.push((batch) =>
+        batch.update(sDoc.ref, {
+          status: 'refunded',
+          paymentStatus: 'refunded',
+        }),
+      );
+      invalidatedSubIds.add(sDoc.id);
+    } else if (sub.status === 'active' && isAccessWindowOpen(sub.expiresAt, nowMs)) {
+      survivingFreeActiveSubs.push(sub);
+    }
+  }
+
+  const subscriptionIds: string[] = [];
+  const newFeatureOwners = new Map<FeatureKey, { subId: string; expiresTs: Timestamp }>();
+
+  for (const prod of selectedProducts) {
+    const safeDays = Math.max(1, Math.min(3650, Math.round(params.durationDays || prod.durationDays || 180)));
+    const expiresTs = Timestamp.fromMillis(nowMs + safeDays * 86_400_000);
+    const subId = generateOpaqueId('sub');
+    const txRef = `OWNER-FREE-${subId.slice(-8).toUpperCase()}`;
+    subscriptionIds.push(subId);
+
+    ops.push((batch) =>
+      batch.set(doc(db, 'subscriptions', subId), {
+        userId: uid,
+        userEmail: params.targetUser.email.slice(0, 160),
+        userName: (params.targetUser.displayName || params.targetUser.email).slice(0, 120),
+        productId: prod.id,
+        productCode: prod.code,
+        priceEgp: 0,
+        status: 'active',
+        paymentStatus: 'paid',
+        transactionRef: txRef,
+        createdAt: serverTimestamp(),
+        activatedAt: nowTs,
+        expiresAt: expiresTs,
+      }),
+    );
+
+    for (const fk of computeEntitlementGrants(prod.code)) {
+      newFeatureOwners.set(fk, { subId, expiresTs });
+    }
+  }
+
+  const existingEntByKey = new Map<string, Omit<EntitlementDoc, 'id'>>();
+  for (const eDoc of entSnap.docs) {
+    const data = eDoc.data() as Omit<EntitlementDoc, 'id'>;
+    existingEntByKey.set(data.featureKey, data);
+  }
+
+  for (const featureKey of ['planner', 'question_bank'] as FeatureKey[]) {
+    const entId = buildEntitlementId(uid, featureKey);
+    const grantedOwner = newFeatureOwners.get(featureKey);
+    if (grantedOwner) {
+      ops.push((batch) =>
+        batch.set(doc(db, 'entitlements', entId), {
+          userId: uid,
+          subscriptionId: grantedOwner.subId,
+          featureKey,
+          status: 'active',
+          validFrom: nowTs,
+          validUntil: grantedOwner.expiresTs,
+          grantedBy: params.actorUid,
+        }),
+      );
+      continue;
+    }
+
+    const prevEnt = existingEntByKey.get(featureKey);
+    if (prevEnt && prevEnt.status === 'active' && invalidatedSubIds.has(prevEnt.subscriptionId)) {
+      const fallbackSub = survivingFreeActiveSubs.find((s) =>
+        computeEntitlementGrants(s.productCode).includes(featureKey),
+      );
+      if (fallbackSub && fallbackSub.expiresAt) {
+        ops.push((batch) =>
+          batch.update(doc(db, 'entitlements', entId), {
+            subscriptionId: fallbackSub.id,
+            validUntil: fallbackSub.expiresAt,
+            grantedBy: params.actorUid,
+          }),
+        );
+      } else {
+        ops.push((batch) =>
+          batch.update(doc(db, 'entitlements', entId), {
+            status: 'revoked',
+            grantedBy: params.actorUid,
+          }),
+        );
+      }
+    }
   }
 
   const cleanNote = (params.note || '').trim();
-  batch.set(doc(db, 'auditLogs', generateOpaqueId('aud')), {
-    actorUid: params.actorUid,
-    actorEmail: params.actorEmail,
-    action: 'subscription.grant_complimentary',
-    targetCollection: 'subscriptions',
-    targetId: subId,
-    note: `Granted complimentary ${params.product.code} (${safeDays}d) to ${params.targetUser.email}${cleanNote ? ` · ${cleanNote}` : ''}`.slice(0, 390),
-    createdAt: serverTimestamp(),
-  });
+  const productCodesLabel = selectedProducts.map((p) => p.id).join(', ');
+  ops.push((batch) =>
+    batch.set(doc(db, 'auditLogs', generateOpaqueId('aud')), {
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: 'subscription.grant_complimentary',
+      targetCollection: 'subscriptions',
+      targetId: subscriptionIds[0],
+      note: `Granted complimentary 0 EGP [${productCodesLabel}] (${params.durationDays}d) to ${params.targetUser.email}${refundedAmountEgp > 0 ? ` · Refunded ${refundedAmountEgp} EGP prior paid` : ''}${cleanNote ? ` · ${cleanNote}` : ''}`.slice(0, 390),
+      createdAt: serverTimestamp(),
+    }),
+  );
 
   try {
-    await batch.commit();
-    return subId;
+    await commitBatchOps(ops, 250);
+    return { subscriptionIds, refundedAmountEgp };
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `subscriptions/${subId}`);
+    handleFirestoreError(error, OperationType.WRITE, `subscriptions/${subscriptionIds[0]}`);
   }
 }
 
 /**
  * Super Admin-only: Converts a pending checkout order (e.g. from a friend) into a
- * 0 EGP complimentary subscription, removing the unpaid checkout record so zero
- * phantom revenue is counted.
+ * 0 EGP complimentary subscription, removing the unpaid checkout record and refunding
+ * any prior verified payments so zero paid/phantom revenue remains.
  */
 export async function adminApprovePendingAsComplimentary(params: {
   actorUid: string;
@@ -2752,7 +2888,7 @@ export async function adminApprovePendingAsComplimentary(params: {
   subscription: SubscriptionDoc;
   durationDays?: number;
   note?: string;
-}): Promise<string> {
+}): Promise<{ subscriptionId: string; refundedAmountEgp: number }> {
   if (
     params.payment.subscriptionId !== params.subscription.id ||
     params.payment.userId !== params.subscription.userId
@@ -2770,59 +2906,150 @@ export async function adminApprovePendingAsComplimentary(params: {
       durationDays = undefined;
     }
   }
+  const uid = params.subscription.userId;
   const safeDays = Math.max(1, Math.min(3650, Math.round(durationDays ?? 180)));
-  const now = new Date();
-  const expires = new Date(now.getTime() + safeDays * 86_400_000);
+  const nowMs = Date.now();
+  const nowTs = Timestamp.fromMillis(nowMs);
+  const expiresTs = Timestamp.fromMillis(nowMs + safeDays * 86_400_000);
   const grants = computeEntitlementGrants(params.subscription.productCode);
   const newSubId = generateOpaqueId('sub');
   const txRef = `OWNER-FREE-${newSubId.slice(-8).toUpperCase()}`;
 
-  const batch = writeBatch(db);
-  batch.delete(doc(db, 'payments', params.payment.id));
-  batch.delete(doc(db, 'subscriptions', params.subscription.id));
+  const [subSnap, paySnap, entSnap] = await Promise.all([
+    getDocs(query(collection(db, 'subscriptions'), where('userId', '==', uid), limit(100))),
+    getDocs(query(collection(db, 'payments'), where('userId', '==', uid), limit(100))),
+    getDocs(query(collection(db, 'entitlements'), where('userId', '==', uid), limit(20))),
+  ]);
 
-  batch.set(doc(db, 'subscriptions', newSubId), {
-    userId: params.subscription.userId,
-    userEmail: params.subscription.userEmail.slice(0, 160),
-    userName: (params.subscription.userName || params.subscription.userEmail).slice(0, 120),
-    productId: params.subscription.productId,
-    productCode: params.subscription.productCode,
-    priceEgp: 0,
-    status: 'active',
-    paymentStatus: 'paid',
-    transactionRef: txRef,
-    createdAt: serverTimestamp(),
-    activatedAt: Timestamp.fromDate(now),
-    expiresAt: Timestamp.fromDate(expires),
-  });
+  const ops: BatchOp[] = [];
+  let refundedAmountEgp = 0;
+  const invalidatedSubIds = new Set<string>([params.subscription.id]);
+  const survivingFreeActiveSubs: SubscriptionDoc[] = [];
 
-  for (const featureKey of grants) {
-    const entId = buildEntitlementId(params.subscription.userId, featureKey);
-    batch.set(doc(db, 'entitlements', entId), {
-      userId: params.subscription.userId,
-      subscriptionId: newSubId,
-      featureKey,
+  ops.push((batch) => batch.delete(doc(db, 'payments', params.payment.id)));
+  ops.push((batch) => batch.delete(doc(db, 'subscriptions', params.subscription.id)));
+
+  for (const pDoc of paySnap.docs) {
+    if (pDoc.id === params.payment.id) continue;
+    const pay = pDoc.data() as Omit<PaymentDoc, 'id'>;
+    if (pay.status === 'verified') {
+      refundedAmountEgp += Number(pay.amountEgp) || 0;
+      ops.push((batch) =>
+        batch.update(pDoc.ref, {
+          status: 'refunded',
+          verifiedBy: params.actorUid,
+          verifiedAt: serverTimestamp(),
+        }),
+      );
+      ops.push((batch) =>
+        batch.set(doc(db, 'paymentEvents', generateOpaqueId('evt')), {
+          paymentId: pDoc.id,
+          subscriptionId: pay.subscriptionId,
+          externalEventId: `${pay.externalRef}_pending_free_refund_${nowMs}`,
+          eventType: 'subscription_refunded',
+          actorUid: params.actorUid,
+          createdAt: serverTimestamp(),
+        }),
+      );
+    }
+  }
+
+  for (const sDoc of subSnap.docs) {
+    if (sDoc.id === params.subscription.id) continue;
+    const sub = { id: sDoc.id, ...(sDoc.data() as Omit<SubscriptionDoc, 'id'>) };
+    if (Number(sub.priceEgp) > 0 && sub.status !== 'refunded' && sub.status !== 'cancelled') {
+      ops.push((batch) =>
+        batch.update(sDoc.ref, {
+          status: 'refunded',
+          paymentStatus: 'refunded',
+        }),
+      );
+      invalidatedSubIds.add(sDoc.id);
+    } else if (sub.status === 'active' && isAccessWindowOpen(sub.expiresAt, nowMs)) {
+      survivingFreeActiveSubs.push(sub);
+    }
+  }
+
+  ops.push((batch) =>
+    batch.set(doc(db, 'subscriptions', newSubId), {
+      userId: uid,
+      userEmail: params.subscription.userEmail.slice(0, 160),
+      userName: (params.subscription.userName || params.subscription.userEmail).slice(0, 120),
+      productId: params.subscription.productId,
+      productCode: params.subscription.productCode,
+      priceEgp: 0,
       status: 'active',
-      validFrom: Timestamp.fromDate(now),
-      validUntil: Timestamp.fromDate(expires),
-      grantedBy: params.actorUid,
-    });
+      paymentStatus: 'paid',
+      transactionRef: txRef,
+      createdAt: serverTimestamp(),
+      activatedAt: nowTs,
+      expiresAt: expiresTs,
+    }),
+  );
+
+  const existingEntByKey = new Map<string, Omit<EntitlementDoc, 'id'>>();
+  for (const eDoc of entSnap.docs) {
+    const data = eDoc.data() as Omit<EntitlementDoc, 'id'>;
+    existingEntByKey.set(data.featureKey, data);
+  }
+
+  for (const featureKey of ['planner', 'question_bank'] as FeatureKey[]) {
+    const entId = buildEntitlementId(uid, featureKey);
+    if (grants.includes(featureKey)) {
+      ops.push((batch) =>
+        batch.set(doc(db, 'entitlements', entId), {
+          userId: uid,
+          subscriptionId: newSubId,
+          featureKey,
+          status: 'active',
+          validFrom: nowTs,
+          validUntil: expiresTs,
+          grantedBy: params.actorUid,
+        }),
+      );
+      continue;
+    }
+
+    const prevEnt = existingEntByKey.get(featureKey);
+    if (prevEnt && prevEnt.status === 'active' && invalidatedSubIds.has(prevEnt.subscriptionId)) {
+      const fallbackSub = survivingFreeActiveSubs.find((s) =>
+        computeEntitlementGrants(s.productCode).includes(featureKey),
+      );
+      if (fallbackSub && fallbackSub.expiresAt) {
+        ops.push((batch) =>
+          batch.update(doc(db, 'entitlements', entId), {
+            subscriptionId: fallbackSub.id,
+            validUntil: fallbackSub.expiresAt,
+            grantedBy: params.actorUid,
+          }),
+        );
+      } else {
+        ops.push((batch) =>
+          batch.update(doc(db, 'entitlements', entId), {
+            status: 'revoked',
+            grantedBy: params.actorUid,
+          }),
+        );
+      }
+    }
   }
 
   const cleanNote = (params.note || '').trim();
-  batch.set(doc(db, 'auditLogs', generateOpaqueId('aud')), {
-    actorUid: params.actorUid,
-    actorEmail: params.actorEmail,
-    action: 'subscription.convert_pending_complimentary',
-    targetCollection: 'subscriptions',
-    targetId: newSubId,
-    note: `Converted pending ref ${params.payment.externalRef} to 0 EGP free access (${params.subscription.productCode}, ${safeDays}d) for ${params.subscription.userEmail}${cleanNote ? ` · ${cleanNote}` : ''}`.slice(0, 390),
-    createdAt: serverTimestamp(),
-  });
+  ops.push((batch) =>
+    batch.set(doc(db, 'auditLogs', generateOpaqueId('aud')), {
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: 'subscription.convert_pending_complimentary',
+      targetCollection: 'subscriptions',
+      targetId: newSubId,
+      note: `Converted pending ref ${params.payment.externalRef} to 0 EGP free access (${params.subscription.productCode}, ${safeDays}d) for ${params.subscription.userEmail}${refundedAmountEgp > 0 ? ` · Refunded ${refundedAmountEgp} EGP prior paid` : ''}${cleanNote ? ` · ${cleanNote}` : ''}`.slice(0, 390),
+      createdAt: serverTimestamp(),
+    }),
+  );
 
   try {
-    await batch.commit();
-    return newSubId;
+    await commitBatchOps(ops, 250);
+    return { subscriptionId: newSubId, refundedAmountEgp };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `subscriptions/${newSubId}`);
   }

@@ -46,17 +46,22 @@ interface AdminBillingPanelProps {
   soundEnabled: boolean;
   onRequestBrowserNotify: () => Promise<void>;
   onToggleSound: () => void;
-  onRunAction: (fn: () => Promise<void>, successText: string) => Promise<void>;
+  onRunAction: (fn: () => Promise<string | void>, successText: string) => Promise<void>;
   onApprovePayment: (payment: PaymentDoc, sub: SubscriptionDoc) => Promise<void>;
-  onApprovePendingAsComplimentary: (payment: PaymentDoc, sub: SubscriptionDoc) => Promise<void>;
+  onApprovePendingAsComplimentary: (
+    payment: PaymentDoc,
+    sub: SubscriptionDoc,
+  ) => Promise<{ subscriptionId: string; refundedAmountEgp: number }>;
   onRejectPayment: (payment: PaymentDoc, sub: SubscriptionDoc) => Promise<void>;
   onRevokeSub: (sub: SubscriptionDoc, reason: string) => Promise<void>;
   onGrantComplimentarySub: (params: {
     targetUser: { uid: string; email: string; displayName: string };
-    product: Product;
+    product?: Product;
+    products?: Product[];
     durationDays: number;
     note?: string;
-  }) => Promise<void>;
+    refundPriorPayments?: boolean;
+  }) => Promise<{ subscriptionIds: string[]; refundedAmountEgp: number }>;
   onUpdateProduct: (params: {
     product: Product;
     priceEgp: number;
@@ -111,11 +116,12 @@ export const AdminBillingPanel: React.FC<AdminBillingPanelProps> = ({
   const [showPricing, setShowPricing] = useState(false);
   const [pricingSearch, setPricingSearch] = useState('');
 
-  // Complimentary grant state
+  // Complimentary grant state (explicit selective items — nothing pre-checked)
   const [compUserUid, setCompUserUid] = useState('');
-  const [compProductId, setCompProductId] = useState(products[0]?.id ?? 'prod_plan_y2_s1');
+  const [compProductIds, setCompProductIds] = useState<string[]>([]);
   const [compDurationDays, setCompDurationDays] = useState(180);
   const [compNote, setCompNote] = useState('');
+  const [compRefundPrior, setCompRefundPrior] = useState(true);
 
   // Pricing draft map
   const [priceDrafts, setPriceDrafts] = useState<
@@ -147,6 +153,16 @@ export const AdminBillingPanel: React.FC<AdminBillingPanelProps> = ({
     for (const u of users) map.set(u.uid, u);
     return map;
   }, [users]);
+
+  const verifiedPaidByUid = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const p of payments) {
+      if (p.status === 'verified') {
+        map.set(p.userId, (map.get(p.userId) ?? 0) + (Number(p.amountEgp) || 0));
+      }
+    }
+    return map;
+  }, [payments]);
 
   const metrics = useMemo(() => {
     const pendingList = payments.filter((p) => p.status === 'pending');
@@ -849,10 +865,20 @@ export const AdminBillingPanel: React.FC<AdminBillingPanelProps> = ({
                                       onClick={() => {
                                         setConfirmAction(null);
                                         void onRunAction(
-                                          () => onApprovePendingAsComplimentary(pay, sub),
+                                          async () => {
+                                            const res = await onApprovePendingAsComplimentary(pay, sub);
+                                            if (isAr) {
+                                              return res.refundedAmountEgp > 0
+                                                ? `تم تفعيل ${productName} مجانًا (0 ج.م) لـ ${studentName} وتم استرداد وخصم ${formatEgp(res.refundedAmountEgp, 'ar')} مدفوعة سابقًا من الإيرادات.`
+                                                : `تم تفعيل ${productName} مجانًا (0 ج.م) لـ ${studentName} بدون احتساب أي ربح في الإيرادات.`;
+                                            }
+                                            return res.refundedAmountEgp > 0
+                                              ? `Activated ${productName} complimentary (0 EGP) for ${studentName} and refunded ${formatEgp(res.refundedAmountEgp, 'en')} prior paid.`
+                                              : `Activated ${productName} complimentary (0 EGP) for ${studentName} with zero revenue counted.`;
+                                          },
                                           isAr
-                                            ? `تم تفعيل ${productName} مجانًا (0 ج.م) لـ ${studentName} بدون احتساب أي ربح في الإيرادات.`
-                                            : `Activated ${productName} complimentary (0 EGP) for ${studentName} with zero revenue counted.`,
+                                            ? `تم تفعيل ${productName} مجانًا (0 ج.م) لـ ${studentName}.`
+                                            : `Activated ${productName} complimentary (0 EGP) for ${studentName}.`,
                                         );
                                       }}
                                       className="rounded-md bg-sky-700 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-800 disabled:opacity-50"
@@ -1010,25 +1036,41 @@ export const AdminBillingPanel: React.FC<AdminBillingPanelProps> = ({
                 onSubmit={(e) => {
                   e.preventDefault();
                   const target = users.find((u) => u.uid === (compUserUid || users[0]?.uid));
-                  const prod = products.find((p) => p.id === compProductId) ?? products[0];
-                  if (!target || !prod) return;
-                  void onRunAction(async () => {
-                    await onGrantComplimentarySub({
-                      targetUser: {
-                        uid: target.uid,
-                        email: target.email,
-                        displayName: target.displayName,
-                      },
-                      product: prod,
-                      durationDays: compDurationDays,
-                      note: compNote,
-                    });
-                    setCompNote('');
-                  }, isAr
-                    ? `تم تفعيل اشتراك ${prod.nameAr} مجانًا للحساب ${target.email} فورًا.`
-                    : `Complimentary ${prod.nameEn} granted to ${target.email}.`);
+                  const selectedProds = products.filter((p) => compProductIds.includes(p.id));
+                  if (!target || selectedProds.length === 0) return;
+                  const names = selectedProds
+                    .map((p) => (isAr ? p.nameAr : p.nameEn))
+                    .join(' + ');
+                  void onRunAction(
+                    async () => {
+                      const res = await onGrantComplimentarySub({
+                        targetUser: {
+                          uid: target.uid,
+                          email: target.email,
+                          displayName: target.displayName,
+                        },
+                        products: selectedProds,
+                        durationDays: compDurationDays,
+                        refundPriorPayments: compRefundPrior,
+                        note: compNote,
+                      });
+                      setCompNote('');
+                      setCompProductIds([]);
+                      if (isAr) {
+                        return res.refundedAmountEgp > 0
+                          ? `تم التفعيل المجاني (${names}) لـ ${target.email} وتم استرداد وخصم ${formatEgp(res.refundedAmountEgp, 'ar')} مدفوعة سابقًا من الإيرادات.`
+                          : `تم تفعيل (${names}) مجانًا للحساب ${target.email} بدون احتساب أي ربح.`;
+                      }
+                      return res.refundedAmountEgp > 0
+                        ? `Granted free access (${names}) to ${target.email} and refunded ${formatEgp(res.refundedAmountEgp, 'en')} prior paid revenue.`
+                        : `Complimentary (${names}) granted to ${target.email} at 0 EGP.`;
+                    },
+                    isAr
+                      ? `تم تفعيل الاشتراك مجانًا للحساب ${target.email}.`
+                      : `Complimentary access granted to ${target.email}.`,
+                  );
                 }}
-                className="px-5 pb-5 pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3"
+                className="px-5 pb-5 pt-4 border-t border-slate-100 dark:border-slate-800 space-y-4"
               >
                 {users.length === 0 ? (
                   <p className="text-xs text-slate-500">
@@ -1036,74 +1078,151 @@ export const AdminBillingPanel: React.FC<AdminBillingPanelProps> = ({
                       ? 'لا توجد حسابات مسجلة بعد — بمجرد تسجيل دخول أي حساب بـ Google سيظهر هنا.'
                       : 'No registered accounts yet — any Google account will appear here after signing in.'}
                   </p>
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
-                    <label className="block space-y-1 text-xs">
-                      <span className="font-medium text-slate-700 dark:text-slate-300">
-                        {isAr ? 'الحساب المستهدف' : 'Target Account'}
-                      </span>
-                      <select
-                        value={compUserUid || users[0]?.uid || ''}
-                        onChange={(e) => setCompUserUid(e.target.value)}
-                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
-                      >
-                        {users.map((u) => (
-                          <option key={u.uid} value={u.uid}>
-                            {u.email} ({u.displayName})
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="block space-y-1 text-xs">
-                      <span className="font-medium text-slate-700 dark:text-slate-300">
-                        {isAr ? 'الخدمة' : 'Service'}
-                      </span>
-                      <select
-                        value={compProductId}
-                        onChange={(e) => setCompProductId(e.target.value)}
-                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
-                      >
-                        {products.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {isAr ? p.nameAr : p.nameEn}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="block space-y-1 text-xs">
-                      <span className="font-medium text-slate-700 dark:text-slate-300">
-                        {isAr ? 'المدة (بالأيام)' : 'Duration (Days)'}
-                      </span>
-                      <input
-                        type="number"
-                        min={1}
-                        max={3650}
-                        value={compDurationDays}
-                        onChange={(e) => setCompDurationDays(Number(e.target.value))}
-                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs font-mono tabular-nums text-slate-900 dark:text-slate-100"
-                      />
-                    </label>
-                    <button
-                      type="submit"
-                      disabled={busy}
-                      className="rounded-lg bg-[#0b2545] dark:bg-[#c88a1e] px-4 py-2 text-xs font-bold text-white hover:bg-[#081c36] dark:hover:bg-[#b07716] disabled:opacity-50 transition-colors"
-                    >
-                      {isAr ? 'تفعيل مجاني الآن' : 'Grant Free Access'}
-                    </button>
-                    <input
-                      type="text"
-                      maxLength={140}
-                      value={compNote}
-                      onChange={(e) => setCompNote(e.target.value)}
-                      placeholder={
-                        isAr
-                          ? 'ملاحظة اختيارية في سجل التدقيق (مثل: حساب اختبار / فريق العمل)'
-                          : 'Optional audit note (e.g. test account / staff)'
-                      }
-                      className="md:col-span-4 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
-                    />
-                  </div>
-                )}
+                ) : (() => {
+                  const targetUid = compUserUid || users[0]?.uid || '';
+                  const targetPaidTotal = verifiedPaidByUid.get(targetUid) ?? 0;
+                  return (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
+                        <label className="md:col-span-2 block space-y-1 text-xs">
+                          <span className="font-medium text-slate-700 dark:text-slate-300">
+                            {isAr ? 'الحساب المستهدف' : 'Target Account'}
+                          </span>
+                          <select
+                            value={targetUid}
+                            onChange={(e) => setCompUserUid(e.target.value)}
+                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+                          >
+                            {users.map((u) => {
+                              const paid = verifiedPaidByUid.get(u.uid) ?? 0;
+                              return (
+                                <option key={u.uid} value={u.uid}>
+                                  {u.email} ({u.displayName})
+                                  {paid > 0
+                                    ? isAr
+                                      ? ` — مدفوع سابقًا ${paid} ج.م`
+                                      : ` — paid ${paid} EGP`
+                                    : ''}
+                                </option>
+                              );
+                            })}
+                          </select>
+                        </label>
+                        <label className="block space-y-1 text-xs">
+                          <span className="font-medium text-slate-700 dark:text-slate-300">
+                            {isAr ? 'المدة (بالأيام)' : 'Duration (Days)'}
+                          </span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={3650}
+                            value={compDurationDays}
+                            onChange={(e) => setCompDurationDays(Number(e.target.value))}
+                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs font-mono tabular-nums text-slate-900 dark:text-slate-100"
+                          />
+                        </label>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                          {isAr
+                            ? 'حدد الحاجات المعينة اللي عايز تفعلها مجانًا لهذا الحساب فقط:'
+                            : 'Select the specific module(s) / plan(s) to unlock for free:'}
+                        </p>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                          {products
+                            .filter((p) => p.isActive)
+                            .map((p) => {
+                              const checked = compProductIds.includes(p.id);
+                              const scopeHint =
+                                p.code === 'academic_bundle'
+                                  ? isAr
+                                    ? 'خطة + بنك الأسئلة'
+                                    : 'Plan + QBanks'
+                                  : p.code === 'academic_planner'
+                                    ? isAr
+                                      ? 'خطة المذاكرة فقط'
+                                      : 'Study Plan only'
+                                    : isAr
+                                      ? 'بنك أسئلة فقط'
+                                      : 'QBank only';
+                              return (
+                                <label
+                                  key={p.id}
+                                  className={`flex items-start gap-2.5 rounded-lg border px-3 py-2 cursor-pointer transition-colors ${
+                                    checked
+                                      ? 'border-sky-600 bg-sky-50/70 dark:bg-sky-950/30'
+                                      : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                                  }`}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={(e) => {
+                                      setCompProductIds((prev) =>
+                                        e.target.checked
+                                          ? [...prev, p.id]
+                                          : prev.filter((id) => id !== p.id),
+                                      );
+                                    }}
+                                    className="mt-0.5 rounded border-slate-300 text-sky-700 focus:ring-sky-600"
+                                  />
+                                  <span className="min-w-0 flex-1">
+                                    <span className="block text-xs font-semibold text-slate-900 dark:text-slate-100 leading-snug">
+                                      {isAr ? p.nameAr : p.nameEn}
+                                    </span>
+                                    <span className="block text-[10px] text-slate-500 dark:text-slate-400">
+                                      {scopeHint} · {isAr ? 'مجاني 0 ج.م' : '0 EGP'}
+                                    </span>
+                                  </span>
+                                </label>
+                              );
+                            })}
+                        </div>
+                      </div>
+
+                      {targetPaidTotal > 0 && (
+                        <label className="flex items-start gap-2.5 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50/90 dark:bg-amber-950/30 px-3 py-2.5 text-xs text-amber-900 dark:text-amber-200 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={compRefundPrior}
+                            onChange={(e) => setCompRefundPrior(e.target.checked)}
+                            className="mt-0.5 rounded border-amber-400 text-amber-700 focus:ring-amber-600"
+                          />
+                          <span>
+                            {isAr
+                              ? `استرداد وخصم المبلغ المدفوع سابقًا (${formatEgp(targetPaidTotal, 'ar')}) من الإيرادات — لأن الحساب يتحوّل لتفعيل مجاني وفلوسه هترجعله.`
+                              : `Refund & deduct previously paid ${formatEgp(targetPaidTotal, 'en')} from verified revenue on free conversion.`}
+                          </span>
+                        </label>
+                      )}
+
+                      <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
+                        <input
+                          type="text"
+                          maxLength={140}
+                          value={compNote}
+                          onChange={(e) => setCompNote(e.target.value)}
+                          placeholder={
+                            isAr
+                              ? 'ملاحظة اختيارية في سجل التدقيق (مثل: حساب اختبار / صديق)'
+                              : 'Optional audit note (e.g. test account / friend)'
+                          }
+                          className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+                        />
+                        <button
+                          type="submit"
+                          disabled={busy || compProductIds.length === 0}
+                          className="rounded-lg bg-[#0b2545] dark:bg-[#c88a1e] px-5 py-2 text-xs font-bold text-white hover:bg-[#081c36] dark:hover:bg-[#b07716] disabled:opacity-50 transition-colors whitespace-nowrap"
+                        >
+                          {isAr
+                            ? `تفعيل المحدد مجانًا (${compProductIds.length})`
+                            : `Grant selected free (${compProductIds.length})`}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
               </form>
             )}
           </div>
